@@ -1,0 +1,141 @@
+.booking-details-page {
+  background-color: var(--ivory);
+  padding: 32px 0 64px;
+}
+
+.details-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--teal-primary);
+  margin-bottom: 20px;
+}
+
+.details-hero-card {
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 26px 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+
+.details-code-chip {
+  display: inline-block;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--teal-primary);
+  background: var(--teal-soft);
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  margin-bottom: 10px;
+}
+
+.details-hero-info h1 {
+  font-size: clamp(1.6rem, 2.5vw, 2.1rem);
+  margin-bottom: 10px;
+}
+
+.details-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 0.9rem;
+  color: var(--body-text);
+}
+
+.details-meta-row span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.details-grid {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr;
+  gap: 24px;
+  align-items: start;
+}
+
+.details-main-col {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.details-section-card {
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 22px 24px;
+}
+
+.details-section-card h2 {
+  font-size: 1.25rem;
+  margin-bottom: 14px;
+}
+
+.details-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+.details-kv-grid > div {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  color: var(--teal-primary);
+}
+
+.details-kv-grid span {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--muted-text);
+}
+
+.details-kv-grid strong {
+  font-size: 0.92rem;
+  color: var(--heading);
+}
+
+.details-list,
+.details-itinerary-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 0.92rem;
+}
+
+.payment-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.payment-rows > div {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.92rem;
+}
+
+.payment-total-row {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 1.05rem;
+  color: var(--teal-dark);
+}
+
+@media (max-width: 900px) {
+  .details-grid {
+    grid-template-columns: 1fr;
+  }
+}

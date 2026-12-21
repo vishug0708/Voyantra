@@ -1,0 +1,859 @@
+.voyantra-home {
+  background-color: var(--ivory);
+}
+
+/* HERO SECTION */
+.hero-section {
+  position: relative;
+  min-height: 580px;
+  display: flex;
+  align-items: center;
+  padding: 48px 0;
+  overflow: visible;
+}
+
+.hero-bg-image {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  background-color: var(--teal-dark);
+}
+
+.hero-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(10, 26, 26, 0.72) 0%,
+    rgba(10, 26, 26, 0.36) 52%,
+    rgba(10, 26, 26, 0.16) 100%
+  );
+}
+
+.hero-content-grid {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 36px;
+}
+
+.hero-left {
+  flex: 1;
+  color: var(--white);
+  padding-bottom: 40px;
+  position: relative;
+}
+
+.hero-headline {
+  font-family: var(--font-serif);
+  font-size: clamp(2.6rem, 4.6vw, 4.1rem);
+  font-weight: 600;
+  color: var(--white);
+  line-height: 1.08;
+  margin-bottom: 16px;
+}
+
+.hero-headline em {
+  font-style: italic;
+  font-weight: 500;
+}
+
+.hero-subtitle {
+  font-size: 1.15rem;
+  color: rgba(255, 255, 255, 0.92);
+  font-weight: 400;
+  margin-bottom: 36px;
+}
+
+.hero-location-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.9);
+  background: rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(6px);
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+}
+
+/* PLAN YOUR ESCAPE SEARCH CARD */
+.escape-search-card {
+  width: 100%;
+  max-width: 430px;
+  background-color: var(--ivory);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 28px;
+  box-shadow: var(--shadow-lg);
+  flex-shrink: 0;
+}
+
+.escape-card-header {
+  margin-bottom: 20px;
+}
+
+.escape-card-header h2 {
+  font-family: var(--font-serif);
+  font-size: 1.65rem;
+  color: var(--heading);
+  margin-bottom: 4px;
+}
+
+.escape-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.escape-field-group {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.escape-field-group label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted-text);
+  letter-spacing: 0.02em;
+}
+
+.escape-input-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background-color: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0 12px;
+  height: 46px;
+  transition: border-color var(--transition-fast);
+}
+
+.escape-input-box:focus-within {
+  border-color: var(--teal-primary);
+}
+
+.escape-field-icon {
+  color: var(--teal-primary);
+  flex-shrink: 0;
+}
+
+.escape-input-box input,
+.escape-input-box select {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 0.92rem;
+  color: var(--heading);
+  font-weight: 500;
+}
+
+.escape-chevron {
+  color: var(--muted-text);
+  flex-shrink: 0;
+}
+
+.escape-trigger-btn {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
+.escape-val-placeholder {
+  color: var(--muted-text);
+  font-size: 0.92rem;
+}
+
+.escape-val-active {
+  color: var(--heading);
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.escape-truncate {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.escape-row-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.escape-dropdown-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-md);
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+  z-index: 40;
+}
+
+.escape-dropdown-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--teal-primary);
+}
+
+.escape-dropdown-item:hover {
+  background-color: var(--teal-soft);
+}
+
+.escape-dropdown-item strong {
+  display: block;
+  font-size: 0.9rem;
+  color: var(--heading);
+}
+
+.escape-dropdown-item span {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--muted-text);
+}
+
+.escape-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-lg);
+  padding: 16px;
+  z-index: 50;
+}
+
+.escape-calendar-popover {
+  width: 310px;
+}
+
+.calendar-nav-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.calendar-nav-header button {
+  background: var(--ivory);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: var(--heading);
+}
+
+.calendar-weekdays,
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  text-align: center;
+}
+
+.calendar-weekdays span {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted-text);
+  padding-bottom: 6px;
+}
+
+.calendar-day-btn {
+  height: 34px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--heading);
+  cursor: pointer;
+}
+
+.calendar-day-btn:hover:not(:disabled) {
+  background: var(--teal-soft);
+}
+
+.calendar-day-btn.is-past {
+  color: #C4BFB7;
+  cursor: not-allowed;
+}
+
+.calendar-day-btn.is-in-range {
+  background: var(--teal-soft);
+  color: var(--teal-dark);
+}
+
+.calendar-day-btn.is-selected {
+  background: var(--teal-dark);
+  color: var(--white);
+  font-weight: 700;
+}
+
+.calendar-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.calendar-duration-info {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--teal-primary);
+}
+
+.calendar-footer-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.calendar-clear-btn {
+  background: transparent;
+  border: none;
+  font-size: 0.82rem;
+  color: var(--muted-text);
+  cursor: pointer;
+}
+
+.calendar-apply-btn {
+  background: var(--teal-dark);
+  color: var(--white);
+  border: none;
+  border-radius: 6px;
+  padding: 5px 12px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.escape-traveller-popover {
+  width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.traveller-counter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.traveller-counter-row strong {
+  display: block;
+  font-size: 0.9rem;
+  color: var(--heading);
+}
+
+.traveller-counter-row span {
+  font-size: 0.76rem;
+  color: var(--muted-text);
+}
+
+.counter-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.counter-controls button {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--ivory);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: var(--heading);
+}
+
+.counter-controls button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.escape-submit-btn {
+  margin-top: 6px;
+  width: 100%;
+  height: 48px;
+  border: none;
+  border-radius: 10px;
+  background-color: var(--teal-dark);
+  color: var(--white);
+  font-size: 0.98rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color var(--transition-fast);
+}
+
+.escape-submit-btn:hover {
+  background-color: var(--teal-hover);
+}
+
+/* TRAVEL CATEGORIES */
+.categories-section {
+  padding: 44px 0 24px;
+}
+
+.categories-strip {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 20px;
+}
+
+.category-pill-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  transition: transform var(--transition-fast);
+}
+
+.category-pill-card:hover {
+  transform: translateY(-4px);
+}
+
+.category-oval-bg {
+  width: 108px;
+  height: 84px;
+  border-radius: 52% 48% 54% 46% / 48% 54% 46% 52%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: box-shadow var(--transition-fast);
+}
+
+.category-pill-card:hover .category-oval-bg {
+  box-shadow: var(--shadow-sm);
+}
+
+.category-label {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--heading);
+}
+
+/* TRENDING ESCAPES */
+.trending-section {
+  padding: 48px 0;
+}
+
+.section-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 28px;
+  flex-wrap: wrap;
+}
+
+.section-serif-title {
+  font-family: var(--font-serif);
+  font-size: clamp(1.75rem, 2.6vw, 2.25rem);
+  font-weight: 600;
+  color: var(--heading);
+}
+
+.region-filter-pills {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.region-pill-btn {
+  padding: 8px 18px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background-color: var(--ivory);
+  color: var(--body-text);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.region-pill-active {
+  background-color: var(--teal-dark);
+  color: var(--white);
+  border-color: var(--teal-dark);
+}
+
+.trending-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+  transition: opacity var(--transition-fast);
+}
+
+.trending-cards-grid.is-loading {
+  opacity: 0.6;
+}
+
+.trending-card {
+  background-color: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: box-shadow var(--transition-smooth), transform var(--transition-smooth);
+}
+
+.trending-card:hover {
+  box-shadow: var(--shadow-md);
+  transform: translateY(-3px);
+}
+
+.trending-card-media {
+  position: relative;
+  height: 220px;
+  overflow: hidden;
+}
+
+.trending-card-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.45s ease;
+}
+
+.trending-card:hover .trending-card-media img {
+  transform: scale(1.04);
+}
+
+.wishlist-heart-btn {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--heading);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+}
+
+.wishlist-heart-btn.is-wishlisted {
+  color: #C92A2A;
+}
+
+.trending-card-body {
+  padding: 20px 22px 22px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.trending-card-title {
+  font-family: var(--font-serif);
+  font-size: 1.3rem;
+  font-weight: 600;
+  color: var(--heading);
+  margin-bottom: 4px;
+}
+
+.trending-card-duration {
+  font-size: 0.88rem;
+  color: var(--muted-text);
+  margin-bottom: 14px;
+}
+
+.trending-inclusions-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 16px;
+}
+
+.inclusion-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--teal-primary);
+  font-weight: 500;
+}
+
+.trending-card-footer {
+  margin-top: auto;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.view-details-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--teal-dark);
+}
+
+.view-details-link:hover {
+  color: var(--teal-primary);
+}
+
+/* EXPLORE DESTINATIONS */
+.explore-destinations-section {
+  padding: 36px 0 56px;
+}
+
+.explore-destinations-section .section-serif-title {
+  margin-bottom: 26px;
+}
+
+.destinations-asymmetric-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+
+.destinations-right-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+
+.destination-tile {
+  position: relative;
+  border-radius: 18px;
+  overflow: hidden;
+  display: block;
+}
+
+.destination-tile-large {
+  height: 440px;
+}
+
+.destination-tile-small {
+  height: 210px;
+}
+
+.destination-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.5s ease;
+}
+
+.destination-tile:hover img {
+  transform: scale(1.06);
+}
+
+.destination-tile-gradient {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 45%, rgba(12, 22, 22, 0.72) 100%);
+}
+
+.destination-tile-name {
+  position: absolute;
+  left: 20px;
+  bottom: 18px;
+  font-family: var(--font-serif);
+  font-size: 1.45rem;
+  font-weight: 600;
+  color: var(--white);
+  z-index: 2;
+}
+
+/* OFFER BANNER */
+.offer-banner-section {
+  padding: 16px 0 48px;
+}
+
+.offer-banner-box {
+  background-color: var(--gold-light);
+  border: 1px solid rgba(213, 138, 18, 0.28);
+  border-radius: 18px;
+  padding: 24px 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.offer-banner-text {
+  font-family: var(--font-serif);
+  font-size: clamp(1.3rem, 2.2vw, 1.7rem);
+  font-weight: 600;
+  color: var(--heading);
+}
+
+.offer-highlight-gold {
+  font-style: italic;
+  color: var(--gold);
+}
+
+.offer-banner-cta {
+  flex-shrink: 0;
+  border-radius: var(--radius-pill);
+}
+
+/* TRUST & BENEFITS */
+.trust-benefits-section {
+  padding: 12px 0 56px;
+}
+
+.trust-grid {
+  background-color: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.trust-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 22px 16px;
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: var(--heading);
+  border-right: 1px solid var(--border);
+}
+
+.trust-item:last-child {
+  border-right: none;
+}
+
+.trust-icon {
+  color: var(--teal-primary);
+  flex-shrink: 0;
+}
+
+/* RESPONSIVE */
+@media (max-width: 1024px) {
+  .trending-cards-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 900px) {
+  .hero-content-grid {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .hero-left {
+    padding-bottom: 12px;
+  }
+
+  .escape-search-card {
+    max-width: 100%;
+  }
+
+  .categories-strip {
+    display: flex;
+    overflow-x: auto;
+    padding-bottom: 8px;
+    gap: 18px;
+  }
+
+  .category-pill-card {
+    flex: 0 0 auto;
+  }
+
+  .destinations-asymmetric-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .destination-tile-large {
+    height: 300px;
+  }
+
+  .offer-banner-box {
+    flex-direction: column;
+    text-align: center;
+    padding: 24px 20px;
+  }
+
+  .trust-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .trust-item {
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+@media (max-width: 640px) {
+  .hero-section {
+    min-height: auto;
+    padding: 36px 0;
+  }
+
+  .escape-row-two {
+    grid-template-columns: 1fr;
+  }
+
+  .trending-cards-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .destinations-right-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .destination-tile-small {
+    height: 200px;
+  }
+
+  .trust-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .trust-item {
+    border-right: none;
+  }
+}

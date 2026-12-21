@@ -1,0 +1,33 @@
+.voyantra-loader-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 48px 20px;
+}
+
+.voyantra-loader-full {
+  min-height: 60vh;
+}
+
+.voyantra-spinner {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 3px solid var(--border);
+  border-top-color: var(--teal-primary);
+  animation: voyantraSpin 0.8s linear infinite;
+}
+
+.voyantra-loader-text {
+  font-size: 0.95rem;
+  color: var(--muted-text);
+  font-weight: 500;
+}
+
+@keyframes voyantraSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}

@@ -1,0 +1,57 @@
+import * as homeService from '../services/homeService.js';
+
+export const getHome = async (req, res, next) => {
+  try {
+    const data = await homeService.getHomeData(req.user?.id || null);
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getTrending = async (req, res, next) => {
+  try {
+    const { region = 'all' } = req.query;
+    const packages = await homeService.getTrendingPackages({
+      region,
+      userId: req.user?.id || null,
+    });
+    res.json({ success: true, data: packages });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getDestinationSuggestions = async (req, res, next) => {
+  try {
+    const { q = '' } = req.query;
+    const suggestions = await homeService.getDestinationSuggestions(q);
+    res.json({ success: true, data: suggestions });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const searchTrips = async (req, res, next) => {
+  try {
+    const { destination, tripStyle, category, region, days } = req.query;
+    const results = await homeService.searchPackages({
+      destination,
+      tripStyle,
+      category,
+      region,
+      days,
+      userId: req.user?.id || null,
+    });
+    res.json({ success: true, data: results });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export default {
+  getHome,
+  getTrending,
+  getDestinationSuggestions,
+  searchTrips,
+};
