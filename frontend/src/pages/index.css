@@ -12,25 +12,6 @@
   overflow: visible;
 }
 
-.hero-bg-image {
-  position: absolute;
-  inset: 0;
-  background-size: cover;
-  background-position: center;
-  background-color: var(--teal-dark);
-}
-
-.hero-overlay {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    90deg,
-    rgba(10, 26, 26, 0.72) 0%,
-    rgba(10, 26, 26, 0.36) 52%,
-    rgba(10, 26, 26, 0.16) 100%
-  );
-}
-
 .hero-content-grid {
   position: relative;
   z-index: 2;
@@ -460,6 +441,12 @@
   align-items: center;
   justify-content: center;
   transition: box-shadow var(--transition-fast);
+}
+
+.category-svg-img {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
 }
 
 .category-pill-card:hover .category-oval-bg {

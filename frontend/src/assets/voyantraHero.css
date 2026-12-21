@@ -1,0 +1,7 @@
+/* An alternative to the heroStyle export. Apply to the outer hero only. */
+.voyantra-kerala-hero {
+  background-image:linear-gradient(90deg,rgba(0,22,20,.61),rgba(0,22,20,.08) 52%,rgba(0,22,20,.12)),url('./images/home/hero-kerala.webp') !important;
+  background-size:cover !important;
+  background-position:center center !important;
+  background-repeat:no-repeat !important;
+}

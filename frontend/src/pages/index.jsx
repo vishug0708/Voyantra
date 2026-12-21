@@ -24,6 +24,7 @@ import {
 import toast from 'react-hot-toast';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { images, localImage, heroStyle } from '../assets/voyantraImages.js';
 import './index.css';
 
 const TRIP_STYLES = [
@@ -51,69 +52,52 @@ const DEFAULT_CATEGORIES = [
   { id: 6, name: 'Adventure', slug: 'adventure', icon_key: 'adventure', bg_color: '#E8F1FA' },
 ];
 
-const CategoryIllustration = ({ iconKey }) => {
-  switch (iconKey) {
-    case 'beaches':
-      return (
-        <svg width="46" height="46" viewBox="0 0 48 48" fill="none" stroke="#005B59" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M22 36V18" />
-          <path d="M22 18C18 13 12 13 9 16C13 16 17 17 22 18Z" />
-          <path d="M22 18C25 12 31 11 35 14C31 15 26 16 22 18Z" />
-          <path d="M22 18C27 16 33 18 36 22C31 20 26 19 22 18Z" />
-          <path d="M8 38C13 35 18 35 23 38C28 41 34 41 40 38" />
-          <circle cx="35" cy="12" r="3" />
-        </svg>
-      );
-    case 'mountains':
-      return (
-        <svg width="46" height="46" viewBox="0 0 48 48" fill="none" stroke="#005B59" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M6 36L18 14L27 29L33 21L42 36H6Z" />
-          <path d="M14 21L18 24L22 21" />
-          <circle cx="34" cy="13" r="3" />
-        </svg>
-      );
-    case 'heritage':
-      return (
-        <svg width="46" height="46" viewBox="0 0 48 48" fill="none" stroke="#005B59" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M10 38H38" />
-          <path d="M13 38V20H35V38" />
-          <path d="M19 38V29C19 26 21 24 24 24C27 24 29 26 29 29V38" />
-          <path d="M17 20C17 15 20 12 24 10C28 12 31 15 31 20" />
-          <path d="M24 7V10" />
-        </svg>
-      );
-    case 'honeymoon':
-      return (
-        <svg width="46" height="46" viewBox="0 0 48 48" fill="none" stroke="#005B59" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M21 34C21 34 10 27 10 19C10 15.5 12.8 13 16 13C18.2 13 20.1 14.2 21 16C21.9 14.2 23.8 13 26 13C29.2 13 32 15.5 32 19C32 27 21 34 21 34Z" />
-          <path d="M29 36C29 36 38 30.5 38 24.5C38 21.8 36 20 33.5 20C32 20 30.6 20.8 29.8 22" />
-        </svg>
-      );
-    case 'wildlife':
-      return (
-        <svg width="46" height="46" viewBox="0 0 48 48" fill="none" stroke="#005B59" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="24" cy="26" r="10" />
-          <path d="M16 18L13 12L19 15" />
-          <path d="M32 18L35 12L29 15" />
-          <circle cx="20.5" cy="24" r="1" fill="#005B59" />
-          <circle cx="27.5" cy="24" r="1" fill="#005B59" />
-          <path d="M22 28L24 30L26 28" />
-          <path d="M19 22H15M33 22H29M18 26H14M34 26H30" />
-        </svg>
-      );
-    case 'adventure':
-    default:
-      return (
-        <svg width="46" height="46" viewBox="0 0 48 48" fill="none" stroke="#005B59" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="24" cy="12" r="3.5" />
-          <path d="M24 16V26L18 37" />
-          <path d="M24 26L30 37" />
-          <path d="M18 21L24 18L31 23" />
-          <path d="M33 17V38" />
-        </svg>
-      );
-  }
-};
+const DEFAULT_TRENDING = [
+  {
+    id: 1,
+    title: 'Ladakh by road',
+    slug: 'ladakh-by-road',
+    duration_label: '6 Days / 5 Nights',
+    region: 'india',
+    inclusions: [
+      { inclusion_type: 'stay', label: 'Stay' },
+      { inclusion_type: 'meals', label: 'Meals' },
+      { inclusion_type: 'transfers', label: 'Transfers' },
+    ],
+  },
+  {
+    id: 2,
+    title: 'Bali in bloom',
+    slug: 'bali-in-bloom',
+    duration_label: '5 Days / 4 Nights',
+    region: 'international',
+    inclusions: [
+      { inclusion_type: 'stay', label: 'Stay' },
+      { inclusion_type: 'meals', label: 'Meals' },
+      { inclusion_type: 'transfers', label: 'Transfers' },
+    ],
+  },
+  {
+    id: 3,
+    title: 'Jaipur weekend',
+    slug: 'jaipur-weekend',
+    duration_label: '3 Days / 2 Nights',
+    region: 'india',
+    inclusions: [
+      { inclusion_type: 'stay', label: 'Stay' },
+      { inclusion_type: 'meals', label: 'Meals' },
+      { inclusion_type: 'transfers', label: 'Transfers' },
+    ],
+  },
+];
+
+const DEFAULT_DESTINATIONS = [
+  { id: 1, name: 'Kashmir', slug: 'kashmir' },
+  { id: 2, name: 'Goa', slug: 'goa' },
+  { id: 3, name: 'Dubai', slug: 'dubai' },
+  { id: 4, name: 'Switzerland', slug: 'switzerland' },
+  { id: 5, name: 'Maldives', slug: 'maldives' },
+];
 
 const formatShortDate = (date) => {
   if (!date) return '';
@@ -133,7 +117,7 @@ const HomePage = () => {
   const { isAuthenticated, openLoginModal } = useAuth();
 
   const [homeData, setHomeData] = useState(null);
-  const [trendingPackages, setTrendingPackages] = useState([]);
+  const [trendingPackages, setTrendingPackages] = useState(DEFAULT_TRENDING);
   const [trendingRegion, setTrendingRegion] = useState('all');
   const [loadingTrending, setLoadingTrending] = useState(false);
 
@@ -170,7 +154,9 @@ const HomePage = () => {
         const data = res.data?.data;
         if (data) {
           setHomeData(data);
-          setTrendingPackages(data.trendingPackages || []);
+          if (data.trendingPackages?.length) {
+            setTrendingPackages(data.trendingPackages);
+          }
         }
       })
       .catch(() => {
@@ -331,7 +317,9 @@ const HomePage = () => {
   };
 
   const categories = homeData?.categories?.length ? homeData.categories : DEFAULT_CATEGORIES;
-  const featuredDestinations = homeData?.featuredDestinations || [];
+  const featuredDestinations = homeData?.featuredDestinations?.length
+    ? homeData.featuredDestinations
+    : DEFAULT_DESTINATIONS;
   const activeOffer = homeData?.activeOffer || null;
 
   const primaryDest = featuredDestinations[0];
@@ -347,15 +335,7 @@ const HomePage = () => {
   return (
     <div className="voyantra-home">
       {/* HERO SECTION */}
-      <section className="hero-section">
-        <div
-          className="hero-bg-image"
-          style={{
-            backgroundImage: `url('${homeData?.hero?.imageUrl || '/images/hero-kerala.jpg'}')`,
-          }}
-        />
-        <div className="hero-overlay" />
-
+      <section className="hero-section" style={heroStyle}>
         <div className="voyantra-container hero-content-grid">
           <div className="hero-left">
             <h1 className="hero-headline">
@@ -637,7 +617,11 @@ const HomePage = () => {
                   className="category-oval-bg"
                   style={{ backgroundColor: cat.bg_color || '#F8F2E4' }}
                 >
-                  <CategoryIllustration iconKey={cat.icon_key || cat.slug} />
+                  <img
+                    src={localImage(cat.icon_key || cat.name || cat.slug) || images[cat.icon_key] || images.adventure}
+                    alt={cat.name}
+                    className="category-svg-img"
+                  />
                 </div>
                 <span className="category-label">{cat.name}</span>
               </Link>
@@ -676,7 +660,7 @@ const HomePage = () => {
               <article key={pkg.id} className="trending-card">
                 <div className="trending-card-media">
                   <img
-                    src={pkg.hero_image_url || '/images/packages/ladakh-by-road.jpg'}
+                    src={localImage(pkg.title) || localImage(pkg.slug) || pkg.hero_image_url || images.ladakh}
                     alt={pkg.title}
                     loading="lazy"
                   />
@@ -728,7 +712,11 @@ const HomePage = () => {
                   to={`/destinations/${primaryDest.slug}`}
                   className="destination-tile destination-tile-large"
                 >
-                  <img src={primaryDest.image_url} alt={primaryDest.name} loading="lazy" />
+                  <img
+                    src={localImage(primaryDest.name) || localImage(primaryDest.slug) || primaryDest.image_url || images.kashmir}
+                    alt={primaryDest.name}
+                    loading="lazy"
+                  />
                   <div className="destination-tile-gradient" />
                   <span className="destination-tile-name">{primaryDest.name}</span>
                 </Link>
@@ -741,7 +729,11 @@ const HomePage = () => {
                     to={`/destinations/${dest.slug}`}
                     className="destination-tile destination-tile-small"
                   >
-                    <img src={dest.image_url} alt={dest.name} loading="lazy" />
+                    <img
+                      src={localImage(dest.name) || localImage(dest.slug) || dest.image_url || images.goa}
+                      alt={dest.name}
+                      loading="lazy"
+                    />
                     <div className="destination-tile-gradient" />
                     <span className="destination-tile-name">{dest.name}</span>
                   </Link>

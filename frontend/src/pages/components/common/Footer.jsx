@@ -1,31 +1,45 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { images } from '../../../assets/voyantraImages.js';
 import './Footer.css';
 
 const Footer = () => {
   const currentYear = new Date().getFullYear();
+  const [logoImgFailed, setLogoImgFailed] = useState(false);
 
   return (
     <footer className="voyantra-footer">
       <div className="voyantra-container footer-grid">
         <div className="footer-brand-col">
           <Link to="/" className="footer-brand-logo" aria-label="VOYANTRA Home">
-            <svg
-              width="28"
-              height="28"
-              viewBox="0 0 28 28"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              aria-hidden="true"
-            >
-              <circle cx="14" cy="14" r="12" stroke="#FFFFFF" strokeWidth="1.8" />
-              <path
-                d="M18.2 9.8L15.6 15.6L9.8 18.2L12.4 12.4L18.2 9.8Z"
-                stroke="#FFFFFF"
-                strokeWidth="1.7"
-                strokeLinejoin="round"
+            {!logoImgFailed ? (
+              <img
+                src={images.logo}
+                alt="VOYANTRA compass logo"
+                width="28"
+                height="28"
+                style={{ objectFit: 'contain' }}
+                onError={() => setLogoImgFailed(true)}
               />
-              <circle cx="14" cy="14" r="1.4" fill="#FFFFFF" />
-            </svg>
+            ) : (
+              <svg
+                width="28"
+                height="28"
+                viewBox="0 0 28 28"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              >
+                <circle cx="14" cy="14" r="12" stroke="#FFFFFF" strokeWidth="1.8" />
+                <path
+                  d="M18.2 9.8L15.6 15.6L9.8 18.2L12.4 12.4L18.2 9.8Z"
+                  stroke="#FFFFFF"
+                  strokeWidth="1.7"
+                  strokeLinejoin="round"
+                />
+                <circle cx="14" cy="14" r="1.4" fill="#FFFFFF" />
+              </svg>
+            )}
             <span>VOYANTRA</span>
           </Link>
 

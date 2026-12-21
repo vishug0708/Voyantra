@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, Menu, X, User, CalendarCheck, Heart, CreditCard, LogOut } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
+import { images } from '../../../assets/voyantraImages.js';
 import './Navbar.css';
 
 const NAV_LINKS = [
@@ -21,6 +22,7 @@ const Navbar = () => {
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [logoImgFailed, setLogoImgFailed] = useState(false);
   const dropdownRef = useRef(null);
 
   useEffect(() => {
@@ -56,24 +58,35 @@ const Navbar = () => {
       >
         <div className="voyantra-container navbar-inner">
           <Link to="/" className="navbar-brand" aria-label="VOYANTRA Home">
-            <svg
-              className="navbar-compass-icon"
-              width="28"
-              height="28"
-              viewBox="0 0 28 28"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              aria-hidden="true"
-            >
-              <circle cx="14" cy="14" r="12" stroke="#005B59" strokeWidth="1.8" />
-              <path
-                d="M18.2 9.8L15.6 15.6L9.8 18.2L12.4 12.4L18.2 9.8Z"
-                stroke="#005B59"
-                strokeWidth="1.7"
-                strokeLinejoin="round"
+            {!logoImgFailed ? (
+              <img
+                src={images.logo}
+                alt="VOYANTRA compass logo"
+                className="navbar-compass-icon"
+                width="28"
+                height="28"
+                onError={() => setLogoImgFailed(true)}
               />
-              <circle cx="14" cy="14" r="1.4" fill="#005B59" />
-            </svg>
+            ) : (
+              <svg
+                className="navbar-compass-icon"
+                width="28"
+                height="28"
+                viewBox="0 0 28 28"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              >
+                <circle cx="14" cy="14" r="12" stroke="#005B59" strokeWidth="1.8" />
+                <path
+                  d="M18.2 9.8L15.6 15.6L9.8 18.2L12.4 12.4L18.2 9.8Z"
+                  stroke="#005B59"
+                  strokeWidth="1.7"
+                  strokeLinejoin="round"
+                />
+                <circle cx="14" cy="14" r="1.4" fill="#005B59" />
+              </svg>
+            )}
             <span className="navbar-brand-text">VOYANTRA</span>
           </Link>
 
