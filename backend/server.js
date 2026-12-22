@@ -8,6 +8,7 @@ import homeRoutes from './routes/homeRoutes.js';
 import authRoutes from './routes/authRoutes.js';
 import bookingRoutes from './routes/bookingRoutes.js';
 import wishlistRoutes from './routes/wishlistRoutes.js';
+import catalogRoutes from './routes/catalogRoutes.js';
 import { notFoundHandler, errorHandler } from './middleware/errorMiddleware.js';
 
 dotenv.config();
@@ -113,6 +114,7 @@ app.get('/api/ready', async (_req, res) => {
 });
 
 app.use('/api', homeRoutes);
+app.use('/api', catalogRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/bookings', bookingRoutes);
 app.use('/api/wishlist', wishlistRoutes);
