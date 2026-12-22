@@ -1,0 +1,168 @@
+/* Voyantra Homepage Transparent -> Scrolled Header & Hero Positioning */
+
+header[data-voy-header='transparent'],
+header[data-voy-header='scrolled'],
+header[data-voy-header='mobile-open'] {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 76px;
+  z-index: 1000;
+  border-bottom: none;
+  transition: background-color 0.3s ease, box-shadow 0.3s ease, backdrop-filter 0.3s ease;
+}
+
+header[data-voy-header='transparent'] {
+  background-color: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+header[data-voy-header='scrolled'] {
+  background-color: rgba(0, 46, 50, 0.95);
+  backdrop-filter: blur(13px);
+  -webkit-backdrop-filter: blur(13px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+}
+
+header[data-voy-header='mobile-open'] {
+  background-color: rgba(0, 46, 50, 0.98);
+  backdrop-filter: blur(13px);
+  -webkit-backdrop-filter: blur(13px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+}
+
+.voy-mark {
+  width: 38px;
+  height: 38px;
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
+  transition: filter 0.3s ease;
+}
+
+header[data-voy-header='transparent'] .voy-mark,
+header[data-voy-header='scrolled'] .voy-mark,
+header[data-voy-header='mobile-open'] .voy-mark {
+  filter: brightness(0) invert(1);
+}
+
+header[data-voy-header='transparent'] .navbar-brand-text,
+header[data-voy-header='scrolled'] .navbar-brand-text,
+header[data-voy-header='mobile-open'] .navbar-brand-text {
+  color: #ffffff;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+}
+
+header[data-voy-header='transparent'] .voy-nav-item,
+header[data-voy-header='scrolled'] .voy-nav-item,
+header[data-voy-header='mobile-open'] .voy-nav-item {
+  color: rgba(255, 255, 255, 0.95);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+}
+
+header[data-voy-header='transparent'] .voy-nav-item:hover,
+header[data-voy-header='scrolled'] .voy-nav-item:hover,
+header[data-voy-header='mobile-open'] .voy-nav-item:hover {
+  color: #ffffff;
+}
+
+header[data-voy-header='transparent'] .voy-nav-item::after,
+header[data-voy-header='scrolled'] .voy-nav-item::after,
+header[data-voy-header='mobile-open'] .voy-nav-item::after {
+  background-color: #e6a938;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+header[data-voy-header='transparent'] .voy-login,
+header[data-voy-header='scrolled'] .voy-login,
+header[data-voy-header='mobile-open'] .voy-login {
+  background-color: #ffffff;
+  color: #003f46;
+  border-radius: 999px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+  transition: background-color 0.25s ease, transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+header[data-voy-header='transparent'] .voy-login:hover,
+header[data-voy-header='scrolled'] .voy-login:hover,
+header[data-voy-header='mobile-open'] .voy-login:hover {
+  background-color: #fcfaf6;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+}
+
+header[data-voy-header='transparent'] .navbar-hamburger,
+header[data-voy-header='scrolled'] .navbar-hamburger,
+header[data-voy-header='mobile-open'] .navbar-hamburger {
+  color: #ffffff;
+}
+
+header[data-voy-header='transparent'] .navbar-profile-trigger,
+header[data-voy-header='scrolled'] .navbar-profile-trigger,
+header[data-voy-header='mobile-open'] .navbar-profile-trigger {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(255, 255, 255, 0.6);
+}
+
+header[data-voy-header='mobile-open'] .navbar-mobile-drawer {
+  background-color: #002e32;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+header[data-voy-header='mobile-open'] .navbar-mobile-link {
+  color: rgba(255, 255, 255, 0.94);
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+
+header[data-voy-header='mobile-open'] .navbar-mobile-link-active {
+  color: #f2b84b;
+}
+
+header[data-voy-header='mobile-open'] .navbar-mobile-logout {
+  color: #fca5a5;
+}
+
+/* Hero starts at viewport y=0 with internal clearance for fixed navbar */
+section[data-voy-hero] {
+  position: relative;
+  margin-top: 0;
+  padding-top: 118px;
+  padding-bottom: 56px;
+  min-height: 620px;
+}
+
+.voy-top-shade {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 148px;
+  background: linear-gradient(
+    180deg,
+    rgba(0, 22, 20, 0.56) 0%,
+    rgba(0, 22, 20, 0.2) 55%,
+    rgba(0, 22, 20, 0) 100%
+  );
+  pointer-events: none;
+  z-index: 1;
+}
+
+.voy-hero-content {
+  position: relative;
+  z-index: 2;
+}
+
+@media (max-width: 980px) {
+  .voy-mark {
+    width: 32px;
+    height: 32px;
+  }
+
+  section[data-voy-hero] {
+    padding-top: 102px;
+    padding-bottom: 44px;
+    min-height: auto;
+  }
+}

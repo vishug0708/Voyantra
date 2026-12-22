@@ -46,20 +46,7 @@
   font-size: 1.15rem;
   color: rgba(255, 255, 255, 0.92);
   font-weight: 400;
-  margin-bottom: 36px;
-}
-
-.hero-location-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.88rem;
-  font-weight: 500;
-  color: rgba(255, 255, 255, 0.9);
-  background: rgba(0, 0, 0, 0.28);
-  backdrop-filter: blur(6px);
-  padding: 6px 12px;
-  border-radius: var(--radius-pill);
+  margin-bottom: 0;
 }
 
 /* PLAN YOUR ESCAPE SEARCH CARD */

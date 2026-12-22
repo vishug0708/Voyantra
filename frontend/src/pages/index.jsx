@@ -335,8 +335,9 @@ const HomePage = () => {
   return (
     <div className="voyantra-home">
       {/* HERO SECTION */}
-      <section className="hero-section" style={heroStyle}>
-        <div className="voyantra-container hero-content-grid">
+      <section className="hero-section" style={heroStyle} data-voy-hero="">
+        <div className="voy-top-shade" aria-hidden="true" />
+        <div className="voyantra-container hero-content-grid voy-hero-content">
           <div className="hero-left">
             <h1 className="hero-headline">
               {homeData?.hero?.headlineLine1 || 'Your Journey,'}
@@ -346,10 +347,6 @@ const HomePage = () => {
             <p className="hero-subtitle">
               {homeData?.hero?.subtitle || 'Discover India and beyond.'}
             </p>
-            <div className="hero-location-badge">
-              <MapPin size={16} />
-              <span>{homeData?.hero?.locationLabel || 'Alleppey, Kerala'}</span>
-            </div>
           </div>
 
           {/* PLAN YOUR ESCAPE SEARCH CARD */}
