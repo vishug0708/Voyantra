@@ -599,6 +599,22 @@
   }
 }
 
+.voy-summary-top-mobile {
+  display: none;
+}
+
+.voy-summary-collapse-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: none;
+  border: none;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #00484b;
+  cursor: pointer;
+}
+
 @media (max-width: 640px) {
   .voy-results-grid {
     grid-template-columns: 1fr;
@@ -607,6 +623,20 @@
   .voy-summary-bar {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .voy-summary-top-mobile {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .voy-summary-desktop-loc {
+    display: none;
+  }
+
+  .voy-summary-items.is-collapsed-mobile {
+    display: none;
   }
 
   .voy-edit-search-btn {

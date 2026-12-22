@@ -31,6 +31,7 @@ const TRIP_STYLES = [
   'Any style',
   'Adventure',
   'Family',
+  'Family & Leisure',
   'Honeymoon',
   'Luxury',
   'Budget',

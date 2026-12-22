@@ -8,24 +8,25 @@ import {
   Pencil,
   Star,
   SlidersHorizontal,
+  ChevronDown,
+  ChevronUp,
   X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { GOA_IMAGE_BY_SLUG, GOA_REFERENCE_PACKAGES } from '../data/goaTripsFixture';
+import { DUBAI_IMAGE_BY_SLUG, DUBAI_REFERENCE_PACKAGES } from '../data/dubaiTripsFixture';
 import { cardImage } from '../voyantraCardImages.js';
 import { assetUrl, HERO_IMAGES } from '../data/catalogData';
 import Loader from './components/common/Loader';
 import './TripResults.css';
 
-const PRICE_MIN = 10000;
-const PRICE_MAX = 80000;
-
 const TRIP_STYLES = [
   'Any style',
   'Adventure',
   'Family',
+  'Family & Leisure',
   'Honeymoon',
   'Luxury',
   'Budget',
@@ -39,19 +40,43 @@ const TRIP_STYLES = [
 ];
 
 const DURATION_OPTIONS = ['3–4 Nights', '5–6 Nights', '7+ Nights'];
-const STAR_RATING_OPTIONS = ['3 Star', '4 Star', '5 Star', 'Luxury Resort'];
-const STAY_TRANSFER_OPTIONS = [
-  'Hotel Included',
-  'Airport Transfers',
-  'Private Cab',
-  'Local Guide',
-];
-const THEME_OPTIONS = [
-  'Honeymoon & Romantic',
-  'Beachfront',
-  'Water Sports',
-  'Adventure',
-];
+
+const DESTINATION_FILTER_CONFIG = {
+  dubai: {
+    minPrice: 35000,
+    maxPrice: 250000,
+    step: 1000,
+    starRatings: ['3 Star', '4 Star', '5 Star', 'Luxury Resort', 'Ultra Luxury'],
+    stayTransfers: [
+      'Flights Included',
+      'Luxury Hotel',
+      'Airport Transfers',
+      'Private Cab',
+      'Desert Safari Cab',
+    ],
+    attractions: [
+      'Burj Khalifa 124th Floor',
+      'Desert Safari & BBQ',
+      'Dhow Cruise Dinner',
+      'Miracle Garden',
+      'Aquaventure Waterpark',
+      'Abu Dhabi Day Tour',
+    ],
+    themes: ['Family & Kids', 'Luxury Escape', 'Shopping Festival', 'Honeymoon', 'Adventure'],
+    showCustomerRating: false,
+  },
+  default: {
+    minPrice: 10000,
+    maxPrice: 80000,
+    step: 500,
+    starRatings: ['3 Star', '4 Star', '5 Star', 'Luxury Resort'],
+    stayTransfers: ['Hotel Included', 'Airport Transfers', 'Private Cab', 'Local Guide'],
+    attractions: [],
+    themes: ['Honeymoon & Romantic', 'Beachfront', 'Water Sports', 'Adventure'],
+    showCustomerRating: true,
+  },
+};
+
 const CUSTOMER_RATING_OPTIONS = [
   { label: '3+', min: 3.0 },
   { label: '4+', min: 4.0 },
@@ -59,22 +84,21 @@ const CUSTOMER_RATING_OPTIONS = [
   { label: '4.8+', min: 4.8 },
 ];
 
-const SORT_OPTIONS = [
-  { key: 'best_seller', label: 'Best Seller' },
-  { key: 'price_asc', label: 'Price: Low to High' },
-  { key: 'price_desc', label: 'Price: High to Low' },
-  { key: 'duration', label: 'Duration' },
-];
+const getConfigForDestination = (destination) =>
+  String(destination || '').trim().toLowerCase() === 'dubai'
+    ? DESTINATION_FILTER_CONFIG.dubai
+    : DESTINATION_FILTER_CONFIG.default;
 
-const INITIAL_FILTERS = {
-  minPrice: PRICE_MIN,
-  maxPrice: PRICE_MAX,
+const createInitialFilters = (config) => ({
+  minPrice: config.minPrice,
+  maxPrice: config.maxPrice,
   durations: [],
   starRatings: [],
   stayTransfers: [],
+  attractions: [],
   themes: [],
   minCustomerRating: null,
-};
+});
 
 const formatDisplayDate = (isoDate) => {
   if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return 'Flexible date';
@@ -83,7 +107,10 @@ const formatDisplayDate = (isoDate) => {
   return dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 };
 
-const getStyleSubtitle = (style) => {
+const getResultsSubtitle = (destination, style) => {
+  if (String(destination || '').trim().toLowerCase() === 'dubai') {
+    return 'Showing curated packages across Dubai, Abu Dhabi & UAE desert getaways';
+  }
   const s = String(style || 'Any style').trim().toLowerCase();
   if (s === 'honeymoon') {
     return 'Showing best matching packages for your romantic honeymoon getaway';
@@ -98,12 +125,10 @@ const mapApiPackage = (pkg, index) => {
   const slug = String(pkg.slug || '').toLowerCase();
   const destSlug = String(pkg.destination_slug || pkg.destination_name || '').toLowerCase();
   const inclusions = (pkg.inclusions || []).map((i) => i.label);
-  const hasHotel = inclusions.some((i) => /stay|hotel|resort|villa/i.test(i));
-  const hasAirport = inclusions.some((i) => /airport/i.test(i));
-  const hasCab = inclusions.some((i) => /cab|transfer/i.test(i));
-  const hasGuide = inclusions.some((i) => /guide/i.test(i));
+  const joined = inclusions.join(' ').toLowerCase();
 
   const fallbackImg =
+    DUBAI_IMAGE_BY_SLUG[slug] ||
     GOA_IMAGE_BY_SLUG[slug] ||
     cardImage(
       `${pkg.title || ''} ${pkg.destination_name || ''}`,
@@ -119,6 +144,7 @@ const mapApiPackage = (pkg, index) => {
     title: pkg.title,
     destination: pkg.destination_name || '',
     country: pkg.country || 'India',
+    region: pkg.region || 'india',
     badge: `${pkg.duration_days}D/${pkg.duration_nights}N`,
     durationDays: Number(pkg.duration_days || 1),
     actualNights: Number(pkg.duration_nights || 0),
@@ -129,21 +155,19 @@ const mapApiPackage = (pkg, index) => {
     image: fallbackImg,
     starRatingCategory: '4 Star',
     stayTransfers: [
-      ...(hasHotel ? ['Hotel Included'] : []),
-      ...(hasAirport ? ['Airport Transfers'] : []),
-      ...(hasCab ? ['Private Cab'] : []),
-      ...(hasGuide ? ['Local Guide'] : []),
+      ...(joined.includes('flight') ? ['Flights Included'] : []),
+      ...(joined.includes('hotel') || joined.includes('stay') ? ['Hotel Included', 'Luxury Hotel'] : []),
+      ...(joined.includes('airport') ? ['Airport Transfers'] : []),
+      ...(joined.includes('private cab') ? ['Private Cab'] : []),
+      ...(joined.includes('guide') ? ['Local Guide'] : []),
     ],
+    attractions: [],
     themes: [pkg.trip_style || 'Beachfront'],
     isSample: false,
   };
 };
 
-const FilterSidebarContent = ({
-  filters,
-  setFilters,
-  onClearAll,
-}) => {
+const FilterSidebarContent = ({ config, filters, setFilters, onClearAll }) => {
   const toggleArrayValue = (field, value) => {
     setFilters((prev) => {
       const exists = prev[field].includes(value);
@@ -156,8 +180,9 @@ const FilterSidebarContent = ({
     });
   };
 
-  const minPercent = ((filters.minPrice - PRICE_MIN) / (PRICE_MAX - PRICE_MIN)) * 100;
-  const maxPercent = ((filters.maxPrice - PRICE_MIN) / (PRICE_MAX - PRICE_MIN)) * 100;
+  const span = Math.max(1, config.maxPrice - config.minPrice);
+  const minPercent = ((filters.minPrice - config.minPrice) / span) * 100;
+  const maxPercent = ((filters.maxPrice - config.minPrice) / span) * 100;
 
   return (
     <div>
@@ -183,27 +208,27 @@ const FilterSidebarContent = ({
           />
           <input
             type="range"
-            min={PRICE_MIN}
-            max={PRICE_MAX}
-            step={500}
+            min={config.minPrice}
+            max={config.maxPrice}
+            step={config.step}
             value={filters.minPrice}
             aria-label="Minimum price per person"
             className="voy-range-input"
             onChange={(e) => {
-              const val = Math.min(Number(e.target.value), filters.maxPrice - 1000);
+              const val = Math.min(Number(e.target.value), filters.maxPrice - config.step);
               setFilters((p) => ({ ...p, minPrice: val }));
             }}
           />
           <input
             type="range"
-            min={PRICE_MIN}
-            max={PRICE_MAX}
-            step={500}
+            min={config.minPrice}
+            max={config.maxPrice}
+            step={config.step}
             value={filters.maxPrice}
             aria-label="Maximum price per person"
             className="voy-range-input"
             onChange={(e) => {
-              const val = Math.max(Number(e.target.value), filters.minPrice + 1000);
+              const val = Math.max(Number(e.target.value), filters.minPrice + config.step);
               setFilters((p) => ({ ...p, maxPrice: val }));
             }}
           />
@@ -231,7 +256,7 @@ const FilterSidebarContent = ({
       <div className="voy-filter-group">
         <h3>Star Rating</h3>
         <div className="voy-checkbox-list">
-          {STAR_RATING_OPTIONS.map((opt) => (
+          {config.starRatings.map((opt) => (
             <label key={opt} className="voy-checkbox-item">
               <input
                 type="checkbox"
@@ -248,7 +273,7 @@ const FilterSidebarContent = ({
       <div className="voy-filter-group">
         <h3>Stay &amp; Transfers</h3>
         <div className="voy-checkbox-list">
-          {STAY_TRANSFER_OPTIONS.map((opt) => (
+          {config.stayTransfers.map((opt) => (
             <label key={opt} className="voy-checkbox-item">
               <input
                 type="checkbox"
@@ -261,11 +286,30 @@ const FilterSidebarContent = ({
         </div>
       </div>
 
+      {/* Attractions Included (Dubai) */}
+      {config.attractions.length > 0 && (
+        <div className="voy-filter-group">
+          <h3>Attractions Included</h3>
+          <div className="voy-checkbox-list">
+            {config.attractions.map((opt) => (
+              <label key={opt} className="voy-checkbox-item">
+                <input
+                  type="checkbox"
+                  checked={filters.attractions.includes(opt)}
+                  onChange={() => toggleArrayValue('attractions', opt)}
+                />
+                <span>{opt}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Themes */}
       <div className="voy-filter-group">
         <h3>Themes</h3>
         <div className="voy-checkbox-list">
-          {THEME_OPTIONS.map((opt) => (
+          {config.themes.map((opt) => (
             <label key={opt} className="voy-checkbox-item">
               <input
                 type="checkbox"
@@ -279,26 +323,28 @@ const FilterSidebarContent = ({
       </div>
 
       {/* Customer Rating */}
-      <div className="voy-filter-group">
-        <h3>Customer Rating</h3>
-        <div className="voy-checkbox-list">
-          {CUSTOMER_RATING_OPTIONS.map((opt) => (
-            <label key={opt.label} className="voy-checkbox-item">
-              <input
-                type="checkbox"
-                checked={filters.minCustomerRating === opt.min}
-                onChange={() =>
-                  setFilters((p) => ({
-                    ...p,
-                    minCustomerRating: p.minCustomerRating === opt.min ? null : opt.min,
-                  }))
-                }
-              />
-              <span>{opt.label} ★</span>
-            </label>
-          ))}
+      {config.showCustomerRating && (
+        <div className="voy-filter-group">
+          <h3>Customer Rating</h3>
+          <div className="voy-checkbox-list">
+            {CUSTOMER_RATING_OPTIONS.map((opt) => (
+              <label key={opt.label} className="voy-checkbox-item">
+                <input
+                  type="checkbox"
+                  checked={filters.minCustomerRating === opt.min}
+                  onChange={() =>
+                    setFilters((p) => ({
+                      ...p,
+                      minCustomerRating: p.minCustomerRating === opt.min ? null : opt.min,
+                    }))
+                  }
+                />
+                <span>{opt.label} ★</span>
+              </label>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };
@@ -316,20 +362,22 @@ const TripResults = () => {
   const style = searchParams.get('style') || searchParams.get('tripStyle') || 'Any style';
   const demoMode = searchParams.get('demo') === '1';
 
+  const filterConfig = useMemo(() => getConfigForDestination(destination), [destination]);
+
   const [packages, setPackages] = useState([]);
   const [usingSampleFixture, setUsingSampleFixture] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const [filters, setFilters] = useState(INITIAL_FILTERS);
+  const [filters, setFilters] = useState(() => createInitialFilters(filterConfig));
   const [sortBy, setSortBy] = useState('best_seller');
 
+  const [summaryCollapsed, setSummaryCollapsed] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [selectedPackage, setSelectedPackage] = useState(null);
   const lastTriggerRef = useRef(null);
 
-  // Edit Search form state
   const [editDest, setEditDest] = useState(destination);
   const [editDate, setEditDate] = useState(travelDate);
   const [editAdults, setEditAdults] = useState(adults);
@@ -349,11 +397,20 @@ const TripResults = () => {
     async (signal, showSpinner = false) => {
       if (showSpinner) setLoading(true);
       setError('');
+      const destKey = destination.trim().toLowerCase();
+
       try {
-        if (demoMode && destination.trim().toLowerCase() === 'goa') {
-          setPackages(GOA_REFERENCE_PACKAGES);
-          setUsingSampleFixture(true);
-          return;
+        if (demoMode) {
+          if (destKey === 'dubai') {
+            setPackages(DUBAI_REFERENCE_PACKAGES);
+            setUsingSampleFixture(true);
+            return;
+          }
+          if (destKey === 'goa') {
+            setPackages(GOA_REFERENCE_PACKAGES);
+            setUsingSampleFixture(true);
+            return;
+          }
         }
 
         const res = await api.get('/trips/search', {
@@ -364,7 +421,10 @@ const TripResults = () => {
         if (rows.length > 0) {
           setPackages(rows);
           setUsingSampleFixture(false);
-        } else if (destination.trim().toLowerCase() === 'goa') {
+        } else if (destKey === 'dubai') {
+          setPackages(DUBAI_REFERENCE_PACKAGES);
+          setUsingSampleFixture(true);
+        } else if (destKey === 'goa') {
           setPackages(GOA_REFERENCE_PACKAGES);
           setUsingSampleFixture(true);
         } else {
@@ -436,7 +496,8 @@ const TripResults = () => {
       style: editStyle || 'Any style',
     });
 
-    setFilters(INITIAL_FILTERS);
+    const nextConfig = getConfigForDestination(editDest.trim());
+    setFilters(createInitialFilters(nextConfig));
     setEditModalOpen(false);
     setLoading(true);
     setSearchParams(next);
@@ -465,13 +526,20 @@ const TripResults = () => {
 
       if (filters.stayTransfers.length > 0) {
         const hasMatch = filters.stayTransfers.some((item) =>
-          pkg.stayTransfers.includes(item)
+          (pkg.stayTransfers || []).includes(item)
         );
         if (!hasMatch) return false;
       }
 
+      if (filters.attractions.length > 0) {
+        const hasAttraction = filters.attractions.some((a) =>
+          (pkg.attractions || []).includes(a)
+        );
+        if (!hasAttraction) return false;
+      }
+
       if (filters.themes.length > 0) {
-        const hasTheme = filters.themes.some((t) => pkg.themes.includes(t));
+        const hasTheme = filters.themes.some((t) => (pkg.themes || []).includes(t));
         if (!hasTheme) return false;
       }
 
@@ -497,17 +565,45 @@ const TripResults = () => {
   }, [packages, filters, sortBy]);
 
   const totalTravellers = adults + children + infants;
-  const locationLabel =
-    destination.toLowerCase() === 'goa' ? 'Goa, India' : destination;
+  const destLower = destination.trim().toLowerCase();
+  const isDubai = destLower === 'dubai';
+  const locationLabel = isDubai ? 'Dubai, UAE' : destLower === 'goa' ? 'Goa, India' : destination;
+  const isInternational = isDubai || packages.some((p) => p.region === 'international');
+
+  const sortOptions = useMemo(
+    () => [
+      { key: 'best_seller', label: usingSampleFixture ? 'Best Seller' : 'Recommended' },
+      { key: 'price_asc', label: 'Price: Low to High' },
+      { key: 'price_desc', label: 'Price: High to Low' },
+      { key: 'duration', label: 'Duration' },
+    ],
+    [usingSampleFixture]
+  );
 
   return (
     <div className="voy-results-page">
       <div className="voy-results-container">
-        {/* White Summary Bar */}
+        {/* White Summary Strip */}
         <div className="voy-summary-bar-wrap">
           <div className="voy-summary-bar">
-            <div className="voy-summary-items">
+            <div className="voy-summary-top-mobile">
               <span className="voy-summary-item">
+                <MapPin size={16} aria-hidden="true" />
+                <strong>{locationLabel}</strong>
+              </span>
+              <button
+                type="button"
+                className="voy-summary-collapse-btn"
+                onClick={() => setSummaryCollapsed((p) => !p)}
+                aria-expanded={!summaryCollapsed}
+              >
+                <span>{summaryCollapsed ? 'Details' : 'Hide'}</span>
+                {summaryCollapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+              </button>
+            </div>
+
+            <div className={`voy-summary-items ${summaryCollapsed ? 'is-collapsed-mobile' : ''}`}>
+              <span className="voy-summary-item voy-summary-desktop-loc">
                 <MapPin size={16} aria-hidden="true" />
                 <span>{locationLabel}</span>
               </span>
@@ -547,6 +643,12 @@ const TripResults = () => {
             <Link to="/">Home</Link>
             <span aria-hidden="true">›</span>
             <Link to="/tour-packages">Packages</Link>
+            {isInternational && (
+              <>
+                <span aria-hidden="true">›</span>
+                <Link to="/destinations?region=international">International</Link>
+              </>
+            )}
             <span aria-hidden="true">›</span>
             <span aria-current="page">{destination} Tour Packages</span>
           </nav>
@@ -555,12 +657,12 @@ const TripResults = () => {
             {destination} Tour Packages ({filteredAndSorted.length}{' '}
             {filteredAndSorted.length === 1 ? 'Package' : 'Packages'} Found)
           </h1>
-          <p className="voy-results-subtitle">{getStyleSubtitle(style)}</p>
+          <p className="voy-results-subtitle">{getResultsSubtitle(destination, style)}</p>
         </header>
 
         {usingSampleFixture && !error && (
           <div className="voy-results-sample-note" role="status">
-            Showing sample preview packages for {destination}. Final durations and pricing are verified on booking.
+            Showing sample preview packages for {destination}. Final durations, flight origins, and pricing are verified on booking.
           </div>
         )}
 
@@ -568,9 +670,10 @@ const TripResults = () => {
         <div className="voy-results-layout">
           <aside className="voy-filter-sidebar voy-filter-sidebar--desktop" aria-label="Filter Results">
             <FilterSidebarContent
+              config={filterConfig}
               filters={filters}
               setFilters={setFilters}
-              onClearAll={() => setFilters(INITIAL_FILTERS)}
+              onClearAll={() => setFilters(createInitialFilters(filterConfig))}
             />
           </aside>
 
@@ -580,7 +683,7 @@ const TripResults = () => {
               <div className="voy-sort-left">
                 <span className="voy-sort-label">Sort by:</span>
                 <div className="voy-sort-pills" role="group" aria-label="Sort packages">
-                  {SORT_OPTIONS.map((opt) => (
+                  {sortOptions.map((opt) => (
                     <button
                       key={opt.key}
                       type="button"
@@ -606,7 +709,6 @@ const TripResults = () => {
               </button>
             </div>
 
-            {/* Results State */}
             {loading ? (
               <Loader message={`Finding escapes in ${destination}...`} />
             ) : error ? (
@@ -628,7 +730,7 @@ const TripResults = () => {
                 <button
                   type="button"
                   className="btn-teal"
-                  onClick={() => setFilters(INITIAL_FILTERS)}
+                  onClick={() => setFilters(createInitialFilters(filterConfig))}
                 >
                   Clear All Filters
                 </button>
@@ -790,6 +892,9 @@ const TripResults = () => {
                       {s}
                     </option>
                   ))}
+                  {!TRIP_STYLES.includes(editStyle) && editStyle && (
+                    <option value={editStyle}>{editStyle}</option>
+                  )}
                 </select>
               </div>
 
@@ -838,9 +943,10 @@ const TripResults = () => {
               <X size={16} />
             </button>
             <FilterSidebarContent
+              config={filterConfig}
               filters={filters}
               setFilters={setFilters}
-              onClearAll={() => setFilters(INITIAL_FILTERS)}
+              onClearAll={() => setFilters(createInitialFilters(filterConfig))}
             />
             <div style={{ marginTop: 16 }}>
               <button
@@ -859,7 +965,7 @@ const TripResults = () => {
         </div>
       )}
 
-      {/* View Details & Book Modal (Carries packageId, destination, travelDate, guests, style) */}
+      {/* View Details & Book Modal */}
       {selectedPackage && (
         <div
           className="voy-results-modal-backdrop"
@@ -886,7 +992,13 @@ const TripResults = () => {
             <img
               src={selectedPackage.image}
               alt={selectedPackage.title}
-              style={{ width: '100%', aspectRatio: '2.83 / 1', objectFit: 'cover', borderRadius: 10, marginBottom: 14 }}
+              style={{
+                width: '100%',
+                aspectRatio: '2.83 / 1',
+                objectFit: 'cover',
+                borderRadius: 10,
+                marginBottom: 14,
+              }}
             />
             <span className="voy-detail-pill">{selectedPackage.badge}</span>
             <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.5rem', marginBottom: 6 }}>
