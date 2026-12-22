@@ -8,8 +8,6 @@ import {
   Pencil,
   Star,
   SlidersHorizontal,
-  ChevronDown,
-  ChevronUp,
   X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -235,6 +233,18 @@ const CUSTOMER_RATING_OPTIONS = [
 const isQatarDestination = (destination) => {
   const key = String(destination || '').trim().toLowerCase();
   return key === 'qatar' || key === 'doha' || key === 'doha, qatar';
+};
+
+const resolveDestinationHeroImage = (destination) => {
+  const key = String(destination || '').trim().toLowerCase();
+  if (key === 'goa') return assetUrl('images/voyantra/destinations/goa.webp');
+  if (key === 'dubai') return assetUrl('images/voyantra/destinations/dubai.webp');
+  if (key === 'abu dhabi') return assetUrl('images/abu-dhabi/abu-dhabi-01.webp');
+  if (key === 'fujairah') return assetUrl('images/fujairah/fujairah-01.webp');
+  if (key === 'singapore') return assetUrl('images/singapore/singapore-01.webp');
+  if (isQatarDestination(key)) return assetUrl('images/qatar/qatar-01.webp');
+  if (key === 'thailand') return assetUrl('images/thailand/thailand-02.webp');
+  return cardImage(destination, HERO_IMAGES.destinations);
 };
 
 const getConfigForDestination = (destination) => {
@@ -470,7 +480,7 @@ const FilterSidebarContent = ({ config, filters, setFilters, onClearAll }) => {
         </div>
       </div>
 
-      {/* Attractions Included (Dubai) */}
+      {/* Attractions Included */}
       {config.attractions.length > 0 && (
         <div className="voy-filter-group">
           <h3>Attractions Included</h3>
@@ -557,10 +567,13 @@ const TripResults = () => {
   const [filters, setFilters] = useState(() => createInitialFilters(filterConfig));
   const [sortBy, setSortBy] = useState('best_seller');
 
-  const [summaryCollapsed, setSummaryCollapsed] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [selectedPackage, setSelectedPackage] = useState(null);
+
+  const pageRootRef = useRef(null);
+  const stickyBarRef = useRef(null);
+  const modalCardRef = useRef(null);
   const lastTriggerRef = useRef(null);
 
   const [editDest, setEditDest] = useState(destination);
@@ -569,6 +582,28 @@ const TripResults = () => {
   const [editChildren, setEditChildren] = useState(children);
   const [editInfants, setEditInfants] = useState(infants);
   const [editStyle, setEditStyle] = useState(style);
+
+  // Measure sticky summary bar via ResizeObserver and expose --search-height & --pin
+  useEffect(() => {
+    const barEl = stickyBarRef.current;
+    const rootEl = pageRootRef.current;
+    if (!barEl || !rootEl) return undefined;
+
+    const updateHeight = () => {
+      const h = Math.round(barEl.getBoundingClientRect().height);
+      rootEl.style.setProperty('--search-height', `${h}px`);
+    };
+
+    updateHeight();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(updateHeight);
+      ro.observe(barEl);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', updateHeight);
+    return () => window.removeEventListener('resize', updateHeight);
+  }, []);
 
   const todayIso = useMemo(() => {
     const now = new Date();
@@ -606,13 +641,13 @@ const TripResults = () => {
             setUsingSampleFixture(true);
             return;
           }
-          if (isQatarDestination(destKey)) {
-            setPackages(QATAR_REFERENCE_PACKAGES);
+          if (destKey === 'thailand') {
+            setPackages(THAILAND_REFERENCE_PACKAGES);
             setUsingSampleFixture(true);
             return;
           }
-          if (destKey === 'thailand') {
-            setPackages(THAILAND_REFERENCE_PACKAGES);
+          if (isQatarDestination(destKey)) {
+            setPackages(QATAR_REFERENCE_PACKAGES);
             setUsingSampleFixture(true);
             return;
           }
@@ -673,19 +708,59 @@ const TripResults = () => {
     return () => controller.abort();
   }, [fetchResults]);
 
+  // Body scroll lock, focus trap, Escape key & focus restoration ONLY when dialog/drawer is open
+  const anyDialogOpen = editModalOpen || mobileFilterOpen || Boolean(selectedPackage);
   useEffect(() => {
-    if (!editModalOpen && !mobileFilterOpen && !selectedPackage) return undefined;
-    const onKey = (e) => {
+    if (!anyDialogOpen) return undefined;
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const focusTimer = setTimeout(() => {
+      const container = modalCardRef.current;
+      if (!container) return;
+      const focusable = container.querySelectorAll(
+        'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])'
+      );
+      if (focusable.length) focusable[0].focus();
+    }, 20);
+
+    const onKeyDown = (e) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         setEditModalOpen(false);
         setMobileFilterOpen(false);
         setSelectedPackage(null);
-        lastTriggerRef.current?.focus();
+        return;
+      }
+
+      if (e.key === 'Tab' && modalCardRef.current) {
+        const focusable = Array.from(
+          modalCardRef.current.querySelectorAll(
+            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])'
+          )
+        );
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [editModalOpen, mobileFilterOpen, selectedPackage]);
+
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      clearTimeout(focusTimer);
+      document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = prevOverflow;
+      lastTriggerRef.current?.focus();
+    };
+  }, [anyDialogOpen]);
 
   const openEditSearch = (trigger) => {
     lastTriggerRef.current = trigger;
@@ -726,6 +801,7 @@ const TripResults = () => {
     setEditModalOpen(false);
     setLoading(true);
     setSearchParams(next);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const filteredAndSorted = useMemo(() => {
@@ -790,7 +866,6 @@ const TripResults = () => {
     });
   }, [packages, filters, sortBy]);
 
-  const totalTravellers = adults + children + infants;
   const destLower = destination.trim().toLowerCase();
   const isDubai = destLower === 'dubai';
   const isAbuDhabi = destLower === 'abu dhabi';
@@ -815,7 +890,20 @@ const TripResults = () => {
                 ? 'Goa, India'
                 : destination;
   const isInternational =
-    isDubai || isAbuDhabi || isFujairah || isSingapore || isThailand || isQatar || packages.some((p) => p.region === 'international');
+    isDubai ||
+    isAbuDhabi ||
+    isFujairah ||
+    isSingapore ||
+    isThailand ||
+    isQatar ||
+    packages.some((p) => p.region === 'international');
+
+  const guestSummary = useMemo(() => {
+    const parts = [`${adults} Adult${adults === 1 ? '' : 's'}`];
+    if (children > 0) parts.push(`${children} Child${children === 1 ? '' : 'ren'}`);
+    if (infants > 0) parts.push(`${infants} Infant${infants === 1 ? '' : 's'}`);
+    return parts.join(', ');
+  }, [adults, children, infants]);
 
   const PAGE_SIZE = 12;
   const totalPages = Math.max(1, Math.ceil(filteredAndSorted.length / PAGE_SIZE));
@@ -864,51 +952,49 @@ const TripResults = () => {
     [usingSampleFixture]
   );
 
-  return (
-    <div className="voy-results-page">
-      <div className="voy-results-container">
-        {/* White Summary Strip */}
-        <div className="voy-summary-bar-wrap">
-          <div className="voy-summary-bar">
-            <div className="voy-summary-top-mobile">
-              <span className="voy-summary-item">
-                <MapPin size={16} aria-hidden="true" />
-                <strong>{locationLabel}</strong>
-              </span>
-              <button
-                type="button"
-                className="voy-summary-collapse-btn"
-                onClick={() => setSummaryCollapsed((p) => !p)}
-                aria-expanded={!summaryCollapsed}
-              >
-                <span>{summaryCollapsed ? 'Details' : 'Hide'}</span>
-                {summaryCollapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
-              </button>
-            </div>
+  const heroImageUrl = resolveDestinationHeroImage(destination);
+  const editHeroImageUrl = resolveDestinationHeroImage(editDest || destination);
+  const showSampleNotice = usingSampleFixture && !error;
 
-            <div className={`voy-summary-items ${summaryCollapsed ? 'is-collapsed-mobile' : ''}`}>
-              <span className="voy-summary-item voy-summary-desktop-loc">
-                <MapPin size={16} aria-hidden="true" />
-                <span>{locationLabel}</span>
-              </span>
-              <span className="voy-summary-divider" aria-hidden="true" />
-              <span className="voy-summary-item">
-                <Calendar size={16} aria-hidden="true" />
-                <span>{formatDisplayDate(travelDate)}</span>
-              </span>
-              <span className="voy-summary-divider" aria-hidden="true" />
-              <span className="voy-summary-item">
-                <Users size={16} aria-hidden="true" />
-                <span>
-                  {totalTravellers} {totalTravellers === 1 ? 'Traveller' : 'Travellers'}
-                </span>
-              </span>
-              <span className="voy-summary-divider" aria-hidden="true" />
-              <span className="voy-summary-item">
-                <Heart size={16} aria-hidden="true" />
-                <span>{style}</span>
-              </span>
-            </div>
+  return (
+    <div className="voy-results-page" ref={pageRootRef}>
+      {/* 1. Full-Width Deep Teal Sticky Search Summary Bar */}
+      <div className="voy-sticky-summary-bar" ref={stickyBarRef}>
+        <div className="voy-results-container voy-summary-inner">
+          <div className="voy-summary-items">
+            <span className="voy-summary-item">
+              <MapPin size={16} aria-hidden="true" />
+              <span>{locationLabel}</span>
+            </span>
+            <span className="voy-summary-divider" aria-hidden="true" />
+            <span className="voy-summary-item">
+              <Calendar size={16} aria-hidden="true" />
+              <span>{formatDisplayDate(travelDate)}</span>
+            </span>
+            <span className="voy-summary-divider" aria-hidden="true" />
+            <span className="voy-summary-item">
+              <Users size={16} aria-hidden="true" />
+              <span>{guestSummary}</span>
+            </span>
+            <span className="voy-summary-divider" aria-hidden="true" />
+            <span className="voy-summary-item">
+              <Heart size={16} aria-hidden="true" />
+              <span>{style}</span>
+            </span>
+          </div>
+
+          <div className="voy-summary-actions-mobile">
+            <button
+              type="button"
+              className="voy-mobile-filter-btn-bar"
+              onClick={(e) => {
+                lastTriggerRef.current = e.currentTarget;
+                setMobileFilterOpen(true);
+              }}
+            >
+              <SlidersHorizontal size={15} aria-hidden="true" />
+              <span>Filters</span>
+            </button>
 
             <button
               type="button"
@@ -920,39 +1006,57 @@ const TripResults = () => {
             </button>
           </div>
         </div>
+      </div>
 
-        {/* Breadcrumb & Heading */}
-        <header className="voy-results-header">
-          <nav className="voy-results-breadcrumb" aria-label="Breadcrumb">
-            <Link to="/">Home</Link>
-            <span aria-hidden="true">›</span>
-            <Link to="/tour-packages">Packages</Link>
-            {isInternational && (
-              <>
-                <span aria-hidden="true">›</span>
-                <Link to="/destinations?region=international">International</Link>
-              </>
-            )}
-            <span aria-hidden="true">›</span>
-            <span aria-current="page">{displayDestination} Tour Packages</span>
-          </nav>
+      {/* 2. Full-Width Destination Photograph Hero (Scrolls away normally) */}
+      <section className="voy-destination-hero" aria-label={`${displayDestination} destination overview`}>
+        <img
+          src={heroImageUrl}
+          alt={`${displayDestination} scenic view`}
+          className="voy-destination-hero-img"
+          loading="eager"
+          decoding="async"
+        />
+        <div className="voy-destination-hero-gradient" aria-hidden="true" />
+        <div className="voy-results-container">
+          <div className="voy-destination-hero-content">
+            <nav className="voy-results-breadcrumb" aria-label="Breadcrumb">
+              <Link to="/">Home</Link>
+              <span aria-hidden="true">›</span>
+              <Link to="/tour-packages">Packages</Link>
+              {isInternational && (
+                <>
+                  <span aria-hidden="true">›</span>
+                  <Link to="/destinations?region=international">International</Link>
+                </>
+              )}
+              <span aria-hidden="true">›</span>
+              <span aria-current="page">{displayDestination} Tour Packages</span>
+            </nav>
 
-          <h1 className="voy-results-title">
-            {displayDestination} Tour Packages ({filteredAndSorted.length}{' '}
-            {filteredAndSorted.length === 1 ? 'Package' : 'Packages'} Found)
-          </h1>
-          <p className="voy-results-subtitle">
-            {getResultsSubtitle(destination, style, safePage)}
-          </p>
-        </header>
+            <h1 className="voy-results-title">
+              {displayDestination} Tour Packages ({filteredAndSorted.length}{' '}
+              {filteredAndSorted.length === 1 ? 'Package' : 'Packages'} Found)
+            </h1>
+            <p className="voy-results-subtitle">
+              {getResultsSubtitle(destination, style, safePage)}
+            </p>
+          </div>
+        </div>
+      </section>
 
-        {usingSampleFixture && !error && (
+      {/* 3. Main Centered Results Area */}
+      <div
+        className={`voy-results-container ${
+          showSampleNotice ? 'voy-results-after-notice' : 'voy-results-overlap'
+        }`}
+      >
+        {showSampleNotice && (
           <div className="voy-results-sample-note" role="status">
-            Showing sample preview packages for {destination}. Final durations, flight origins, and pricing are verified on booking.
+            Showing sample preview packages for {displayDestination}. Final durations, flight origins, and pricing are verified on booking.
           </div>
         )}
 
-        {/* Main Split Layout */}
         <div className="voy-results-layout">
           <aside className="voy-filter-sidebar voy-filter-sidebar--desktop" aria-label="Filter Results">
             <FilterSidebarContent
@@ -964,7 +1068,6 @@ const TripResults = () => {
           </aside>
 
           <div className="voy-results-main">
-            {/* Sort Bar */}
             <div className="voy-sort-bar">
               <div className="voy-sort-left">
                 <span className="voy-sort-label">Sort by:</span>
@@ -981,22 +1084,10 @@ const TripResults = () => {
                   ))}
                 </div>
               </div>
-
-              <button
-                type="button"
-                className="voy-mobile-filter-trigger"
-                onClick={(e) => {
-                  lastTriggerRef.current = e.currentTarget;
-                  setMobileFilterOpen(true);
-                }}
-              >
-                <SlidersHorizontal size={15} />
-                <span>Filters</span>
-              </button>
             </div>
 
             {loading ? (
-              <Loader message={`Finding escapes in ${destination}...`} />
+              <Loader message={`Finding escapes in ${displayDestination}...`} />
             ) : error ? (
               <div className="voy-state-box">
                 <h3>Unable to load packages</h3>
@@ -1012,11 +1103,11 @@ const TripResults = () => {
             ) : filteredAndSorted.length === 0 ? (
               <div className="voy-state-box">
                 <h3>No packages match your active filters</h3>
-                <p>Reset your filters to view all available packages for {destination}.</p>
+                <p>Reset your filters to view all available packages for {displayDestination}.</p>
                 <button
                   type="button"
                   className="btn-teal"
-                  onClick={() => setFilters(createInitialFilters(filterConfig))}
+                  onClick={() => handleFiltersChange(createInitialFilters(filterConfig))}
                 >
                   Clear All Filters
                 </button>
@@ -1025,57 +1116,57 @@ const TripResults = () => {
               <>
                 <div className="voy-results-grid">
                   {paginatedPackages.map((pkg) => (
-                  <article key={pkg.id} className="voy-result-card">
-                    <div className="voy-result-card-media">
-                      <img
-                        src={pkg.image}
-                        alt={pkg.title}
-                        loading="lazy"
-                        decoding="async"
-                        style={pkg.objectPosition ? { objectPosition: pkg.objectPosition } : undefined}
-                        onError={(e) => {
-                          if (e.currentTarget.dataset.fallbackApplied) return;
-                          e.currentTarget.dataset.fallbackApplied = '1';
-                          e.currentTarget.src = HERO_IMAGES.tourPackages;
-                        }}
-                      />
-                      <span className="voy-duration-pill">{pkg.badge}</span>
-                    </div>
-
-                    <div className="voy-result-card-body">
-                      <h2 className="voy-result-card-title">{pkg.title}</h2>
-
-                      <div className="voy-result-rating-row">
-                        <span className="voy-rating-score">{pkg.rating.toFixed(1)}</span>
-                        <span className="voy-rating-star" aria-hidden="true">
-                          <Star size={13} fill="currentColor" />
-                        </span>
-                        <span className="voy-rating-reviews">({pkg.reviewsCount} reviews)</span>
+                    <article key={pkg.id} className="voy-result-card">
+                      <div className="voy-result-card-media">
+                        <img
+                          src={pkg.image}
+                          alt={pkg.title}
+                          loading="lazy"
+                          decoding="async"
+                          style={pkg.objectPosition ? { objectPosition: pkg.objectPosition } : undefined}
+                          onError={(e) => {
+                            if (e.currentTarget.dataset.fallbackApplied) return;
+                            e.currentTarget.dataset.fallbackApplied = '1';
+                            e.currentTarget.src = HERO_IMAGES.tourPackages;
+                          }}
+                        />
+                        <span className="voy-duration-pill">{pkg.badge}</span>
                       </div>
 
-                      <p className="voy-result-inclusions">{pkg.inclusions.join(' · ')}</p>
+                      <div className="voy-result-card-body">
+                        <h2 className="voy-result-card-title">{pkg.title}</h2>
 
-                      <div className="voy-result-card-footer">
-                        <div className="voy-price-block">
-                          <strong className="voy-price-amount">
-                            ₹{Number(pkg.pricePerPerson).toLocaleString('en-IN')}
-                          </strong>
-                          <span className="voy-price-unit">/ person</span>
+                        <div className="voy-result-rating-row">
+                          <span className="voy-rating-score">{pkg.rating.toFixed(1)}</span>
+                          <span className="voy-rating-star" aria-hidden="true">
+                            <Star size={13} fill="currentColor" />
+                          </span>
+                          <span className="voy-rating-reviews">({pkg.reviewsCount} reviews)</span>
                         </div>
 
-                        <button
-                          type="button"
-                          className="voy-book-cta-btn"
-                          onClick={(e) => {
-                            lastTriggerRef.current = e.currentTarget;
-                            setSelectedPackage(pkg);
-                          }}
-                        >
-                          View Details &amp; Book
-                        </button>
+                        <p className="voy-result-inclusions">{pkg.inclusions.join(' · ')}</p>
+
+                        <div className="voy-result-card-footer">
+                          <div className="voy-price-block">
+                            <strong className="voy-price-amount">
+                              ₹{Number(pkg.pricePerPerson).toLocaleString('en-IN')}
+                            </strong>
+                            <span className="voy-price-unit">/ person</span>
+                          </div>
+
+                          <button
+                            type="button"
+                            className="voy-book-cta-btn"
+                            onClick={(e) => {
+                              lastTriggerRef.current = e.currentTarget;
+                              setSelectedPackage(pkg);
+                            }}
+                          >
+                            View Details &amp; Book
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  </article>
+                    </article>
                   ))}
                 </div>
 
@@ -1116,125 +1207,128 @@ const TripResults = () => {
         </div>
       </div>
 
-      {/* Edit Search Modal */}
+      {/* Edit Search Dialog (with live destination photo banner) */}
       {editModalOpen && (
         <div
           className="voy-results-modal-backdrop"
-          onClick={() => {
-            setEditModalOpen(false);
-            lastTriggerRef.current?.focus();
-          }}
+          onClick={() => setEditModalOpen(false)}
           role="dialog"
           aria-modal="true"
           aria-label="Edit Search"
         >
-          <div className="voy-results-modal-card" onClick={(e) => e.stopPropagation()}>
+          <div
+            ref={modalCardRef}
+            className="voy-results-modal-card voy-edit-dialog-card"
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
               type="button"
               className="voy-modal-close-btn"
               aria-label="Close edit search"
-              onClick={() => {
-                setEditModalOpen(false);
-                lastTriggerRef.current?.focus();
-              }}
+              onClick={() => setEditModalOpen(false)}
             >
               <X size={16} />
             </button>
-            <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.5rem' }}>
-              Edit your trip search
-            </h2>
 
-            <form className="voy-edit-form" onSubmit={handleEditSubmit}>
-              <div className="voy-edit-field">
-                <label htmlFor="edit-destination">Destination</label>
-                <input
-                  id="edit-destination"
-                  type="text"
-                  value={editDest}
-                  onChange={(e) => setEditDest(e.target.value)}
-                  required
-                />
+            <div className="voy-edit-hero-banner">
+              <img src={editHeroImageUrl} alt={editDest || destination} />
+              <div className="voy-edit-hero-banner-fade" aria-hidden="true" />
+              <div className="voy-edit-hero-banner-title">
+                <span>Edit Trip Search</span>
+                <h2>{editDest.trim() || destination}</h2>
               </div>
+            </div>
 
-              <div className="voy-edit-field">
-                <label htmlFor="edit-travel-date">Travel date</label>
-                <input
-                  id="edit-travel-date"
-                  type="date"
-                  min={todayIso}
-                  value={editDate}
-                  onChange={(e) => setEditDate(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="voy-edit-guests-grid">
+            <div className="voy-edit-dialog-body">
+              <form className="voy-edit-form" onSubmit={handleEditSubmit}>
                 <div className="voy-edit-field">
-                  <label htmlFor="edit-adults">Adults</label>
+                  <label htmlFor="edit-destination">Destination</label>
                   <input
-                    id="edit-adults"
-                    type="number"
-                    min={1}
-                    value={editAdults}
-                    onChange={(e) => setEditAdults(Number(e.target.value))}
+                    id="edit-destination"
+                    type="text"
+                    value={editDest}
+                    onChange={(e) => setEditDest(e.target.value)}
+                    required
                   />
                 </div>
+
                 <div className="voy-edit-field">
-                  <label htmlFor="edit-children">Children</label>
+                  <label htmlFor="edit-travel-date">Travel date</label>
                   <input
-                    id="edit-children"
-                    type="number"
-                    min={0}
-                    value={editChildren}
-                    onChange={(e) => setEditChildren(Number(e.target.value))}
+                    id="edit-travel-date"
+                    type="date"
+                    min={todayIso}
+                    value={editDate}
+                    onChange={(e) => setEditDate(e.target.value)}
+                    required
                   />
                 </div>
-                <div className="voy-edit-field">
-                  <label htmlFor="edit-infants">Infants</label>
-                  <input
-                    id="edit-infants"
-                    type="number"
-                    min={0}
-                    value={editInfants}
-                    onChange={(e) => setEditInfants(Number(e.target.value))}
-                  />
+
+                <div className="voy-edit-guests-grid">
+                  <div className="voy-edit-field">
+                    <label htmlFor="edit-adults">Adults</label>
+                    <input
+                      id="edit-adults"
+                      type="number"
+                      min={1}
+                      value={editAdults}
+                      onChange={(e) => setEditAdults(Number(e.target.value))}
+                    />
+                  </div>
+                  <div className="voy-edit-field">
+                    <label htmlFor="edit-children">Children</label>
+                    <input
+                      id="edit-children"
+                      type="number"
+                      min={0}
+                      value={editChildren}
+                      onChange={(e) => setEditChildren(Number(e.target.value))}
+                    />
+                  </div>
+                  <div className="voy-edit-field">
+                    <label htmlFor="edit-infants">Infants</label>
+                    <input
+                      id="edit-infants"
+                      type="number"
+                      min={0}
+                      value={editInfants}
+                      onChange={(e) => setEditInfants(Number(e.target.value))}
+                    />
+                  </div>
                 </div>
-              </div>
 
-              <div className="voy-edit-field">
-                <label htmlFor="edit-style">Trip style</label>
-                <select
-                  id="edit-style"
-                  value={editStyle}
-                  onChange={(e) => setEditStyle(e.target.value)}
-                >
-                  {TRIP_STYLES.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                  {!TRIP_STYLES.includes(editStyle) && editStyle && (
-                    <option value={editStyle}>{editStyle}</option>
-                  )}
-                </select>
-              </div>
+                <div className="voy-edit-field">
+                  <label htmlFor="edit-style">Trip style</label>
+                  <select
+                    id="edit-style"
+                    value={editStyle}
+                    onChange={(e) => setEditStyle(e.target.value)}
+                  >
+                    {TRIP_STYLES.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                    {!TRIP_STYLES.includes(editStyle) && editStyle && (
+                      <option value={editStyle}>{editStyle}</option>
+                    )}
+                  </select>
+                </div>
 
-              <div className="voy-edit-actions">
-                <button
-                  type="button"
-                  className="btn-outline-teal"
-                  onClick={() => {
-                    setEditModalOpen(false);
-                    lastTriggerRef.current?.focus();
-                  }}
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="btn-teal">
-                  Update Search
-                </button>
-              </div>
-            </form>
+                <div className="voy-edit-actions">
+                  <button
+                    type="button"
+                    className="btn-outline-teal"
+                    onClick={() => setEditModalOpen(false)}
+                  >
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn-teal">
+                    Apply
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
         </div>
       )}
@@ -1243,70 +1337,71 @@ const TripResults = () => {
       {mobileFilterOpen && (
         <div
           className="voy-results-modal-backdrop"
-          onClick={() => {
-            setMobileFilterOpen(false);
-            lastTriggerRef.current?.focus();
-          }}
+          onClick={() => setMobileFilterOpen(false)}
           role="dialog"
           aria-modal="true"
           aria-label="Filter Results"
         >
-          <div className="voy-results-modal-card" onClick={(e) => e.stopPropagation()}>
+          <div
+            ref={modalCardRef}
+            className="voy-results-modal-card"
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
               type="button"
               className="voy-modal-close-btn"
               aria-label="Close filters"
-              onClick={() => {
-                setMobileFilterOpen(false);
-                lastTriggerRef.current?.focus();
-              }}
+              onClick={() => setMobileFilterOpen(false)}
             >
               <X size={16} />
             </button>
             <FilterSidebarContent
               config={filterConfig}
               filters={filters}
-              setFilters={setFilters}
-              onClearAll={() => setFilters(createInitialFilters(filterConfig))}
+              setFilters={handleFiltersChange}
+              onClearAll={() => handleFiltersChange(createInitialFilters(filterConfig))}
             />
-            <div style={{ marginTop: 16 }}>
+            <div className="voy-drawer-footer">
+              <button
+                type="button"
+                className="btn-outline-teal"
+                style={{ flex: 1 }}
+                onClick={() => handleFiltersChange(createInitialFilters(filterConfig))}
+              >
+                Clear All
+              </button>
               <button
                 type="button"
                 className="btn-teal"
-                style={{ width: '100%' }}
-                onClick={() => {
-                  setMobileFilterOpen(false);
-                  lastTriggerRef.current?.focus();
-                }}
+                style={{ flex: 2 }}
+                onClick={() => setMobileFilterOpen(false)}
               >
-                Show {filteredAndSorted.length} packages
+                Apply ({filteredAndSorted.length})
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* View Details & Book Modal */}
+      {/* View Details & Book Dialog */}
       {selectedPackage && (
         <div
           className="voy-results-modal-backdrop"
-          onClick={() => {
-            setSelectedPackage(null);
-            lastTriggerRef.current?.focus();
-          }}
+          onClick={() => setSelectedPackage(null)}
           role="dialog"
           aria-modal="true"
           aria-label={selectedPackage.title}
         >
-          <div className="voy-results-modal-card" onClick={(e) => e.stopPropagation()}>
+          <div
+            ref={modalCardRef}
+            className="voy-results-modal-card"
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
               type="button"
               className="voy-modal-close-btn"
               aria-label="Close package details"
-              onClick={() => {
-                setSelectedPackage(null);
-                lastTriggerRef.current?.focus();
-              }}
+              onClick={() => setSelectedPackage(null)}
             >
               <X size={16} />
             </button>
@@ -1339,13 +1434,9 @@ const TripResults = () => {
               }}
             >
               <div><strong>Package ID:</strong> {selectedPackage.id}</div>
-              <div><strong>Destination:</strong> {destination}</div>
+              <div><strong>Destination:</strong> {displayDestination}</div>
               <div><strong>Travel date:</strong> {formatDisplayDate(travelDate)}</div>
-              <div>
-                <strong>Guests:</strong> {adults} Adults
-                {children > 0 ? `, ${children} Children` : ''}
-                {infants > 0 ? `, ${infants} Infants` : ''}
-              </div>
+              <div><strong>Guests:</strong> {guestSummary}</div>
               <div><strong>Style preference:</strong> {style}</div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
@@ -1355,24 +1446,24 @@ const TripResults = () => {
                 </strong>{' '}
                 <span style={{ fontSize: '0.82rem', color: '#6b665e' }}>/ person</span>
               </div>
-            <button
-              type="button"
-              className="btn-teal"
-              disabled={selectedPackage.isSample}
-              onClick={() => {
-                if (selectedPackage.isSample) return;
-                if (!isAuthenticated) {
-                  setSelectedPackage(null);
-                  openLoginModal('login');
-                } else {
-                  toast.success(
-                    `Verified request for ${selectedPackage.title} (${formatDisplayDate(travelDate)}).`
-                  );
-                }
-              }}
-            >
-              {selectedPackage.isSample ? 'Preview fixture (verification required)' : 'Proceed to book'}
-            </button>
+              <button
+                type="button"
+                className="btn-teal"
+                disabled={selectedPackage.isSample}
+                onClick={() => {
+                  if (selectedPackage.isSample) return;
+                  if (!isAuthenticated) {
+                    setSelectedPackage(null);
+                    openLoginModal('login');
+                  } else {
+                    toast.success(
+                      `Verified request for ${selectedPackage.title} (${formatDisplayDate(travelDate)}).`
+                    );
+                  }
+                }}
+              >
+                {selectedPackage.isSample ? 'Preview fixture (verification required)' : 'Proceed to book'}
+              </button>
             </div>
           </div>
         </div>

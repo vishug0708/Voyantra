@@ -18,6 +18,7 @@ const Navbar = () => {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const isHomepage = pathname === '/';
+  const isTripResults = pathname.startsWith('/trip-results');
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -45,9 +46,9 @@ const Navbar = () => {
   return (
     <header
       data-voy-header={headerMode}
-      className={`voyantra-navbar ${isHomepage ? 'navbar-fixed' : 'navbar-sticky'} ${
-        headerMode === 'scrolled' ? 'navbar-scrolled' : ''
-      }`}
+      className={`voyantra-navbar ${
+        isHomepage ? 'navbar-fixed' : isTripResults ? 'navbar-flow' : 'navbar-sticky'
+      } ${headerMode === 'scrolled' ? 'navbar-scrolled' : ''}`}
     >
       <div className="voyantra-container navbar-inner voy-top-row">
         <Link to="/" className="navbar-brand" aria-label="VOYANTRA Home">

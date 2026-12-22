@@ -19,6 +19,10 @@
   top: 0;
 }
 
+.navbar-flow {
+  position: relative;
+}
+
 .navbar-fixed-spacer {
   height: 74px;
 }

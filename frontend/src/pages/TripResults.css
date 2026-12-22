@@ -1,39 +1,38 @@
 /* Scoped styles for /trip-results Find Trips Results Page */
 
 .voy-results-page {
+  --search-height: 60px;
+  --pin: calc(var(--search-height) + 12px);
   background-color: #faf9f6;
   min-height: 78vh;
   padding-bottom: 56px;
+  scroll-padding-top: calc(var(--pin) + 64px);
 }
 
 .voy-results-container {
   width: 100%;
-  max-width: 1012px;
+  max-width: 1200px;
   margin: 0 auto;
-  padding: 0 20px;
+  padding: 0 24px;
 }
 
-@media (min-width: 1280px) {
-  .voy-results-container {
-    max-width: 1140px;
-  }
+/* Full-width Deep Teal Sticky Search Summary Bar */
+.voy-sticky-summary-bar {
+  position: sticky;
+  top: 0;
+  z-index: 900;
+  width: 100%;
+  background-color: #00484b;
+  color: #ffffff;
+  box-shadow: 0 4px 16px rgba(0, 32, 34, 0.16);
 }
 
-/* White Summary Bar */
-.voy-summary-bar-wrap {
-  padding-top: 20px;
-}
-
-.voy-summary-bar {
-  background: #ffffff;
-  border: 1px solid #e5e2dc;
-  border-radius: 9px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.04);
-  padding: 12px 18px;
+.voy-summary-inner {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
+  padding: 12px 0;
   flex-wrap: wrap;
 }
 
@@ -47,115 +46,193 @@
 .voy-summary-item {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   font-size: 0.9rem;
   font-weight: 500;
-  color: #191713;
+  color: #ffffff;
 }
 
 .voy-summary-item svg {
-  color: #00484b;
+  color: #fff0c9;
   flex-shrink: 0;
 }
 
 .voy-summary-divider {
   width: 1px;
-  height: 20px;
-  background: #e5e2dc;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.voy-summary-actions-mobile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .voy-edit-search-btn {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 8px 15px;
+  padding: 8px 16px;
   border-radius: 7px;
-  border: 1.5px solid #00484b;
+  border: 1.5px solid #ffffff;
   background: #ffffff;
   color: #00484b;
   font-size: 0.86rem;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  transition: background-color 0.2s ease, transform 0.2s ease;
 }
 
 .voy-edit-search-btn:hover {
-  background: #00484b;
-  color: #ffffff;
+  background: #fcfaf6;
+  transform: translateY(-1px);
 }
 
-/* Breadcrumb & Heading */
-.voy-results-header {
-  padding: 20px 0 18px;
+.voy-mobile-filter-btn-bar {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 7px;
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  background: transparent;
+  color: #ffffff;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Full-width Destination Photograph Hero */
+.voy-destination-hero {
+  position: relative;
+  width: 100%;
+  height: 265px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  background-color: #003f46;
+}
+
+.voy-destination-hero-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+
+.voy-destination-hero-gradient {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(0, 34, 36, 0.9) 0%,
+    rgba(0, 44, 46, 0.68) 46%,
+    rgba(0, 44, 46, 0.24) 100%
+  );
+}
+
+.voy-destination-hero-content {
+  position: relative;
+  z-index: 2;
+  max-width: 680px;
+  color: #ffffff;
+  padding: 20px 0;
 }
 
 .voy-results-breadcrumb {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 7px;
-  font-size: 0.82rem;
-  color: #6b665e;
-  margin-bottom: 8px;
+  font-size: 0.84rem;
+  color: rgba(255, 255, 255, 0.85);
+  margin-bottom: 10px;
 }
 
 .voy-results-breadcrumb a:hover {
-  color: #00484b;
+  color: #ffffff;
   text-decoration: underline;
 }
 
 .voy-results-title {
   font-family: var(--font-serif);
-  font-size: clamp(1.55rem, 2.3vw, 1.95rem);
+  font-size: clamp(1.7rem, 2.8vw, 2.35rem);
   font-weight: 700;
-  color: #191713;
-  margin-bottom: 4px;
+  color: #ffffff;
+  margin-bottom: 8px;
+  line-height: 1.15;
 }
 
 .voy-results-subtitle {
-  font-size: 0.9rem;
-  color: #5c574f;
+  font-size: 0.96rem;
+  color: rgba(255, 255, 255, 0.92);
+  line-height: 1.5;
 }
 
 /* Sample Preview Notice */
 .voy-results-sample-note {
-  margin-bottom: 14px;
-  padding: 8px 14px;
+  margin-top: 16px;
+  margin-bottom: 16px;
+  padding: 9px 14px;
   border-radius: 8px;
   background: #fff8e6;
-  border: 1px solid rgba(213, 138, 18, 0.3);
+  border: 1px solid rgba(213, 138, 18, 0.35);
   color: #6b4505;
-  font-size: 0.82rem;
+  font-size: 0.84rem;
 }
 
-/* Main Split Layout: 232px sidebar + 19px gap + fluid results */
+.voy-results-overlap {
+  margin-top: -24px;
+  position: relative;
+  z-index: 2;
+}
+
+.voy-results-after-notice {
+  margin-top: 4px;
+}
+
+/* Main Split Layout: ~280px sticky sidebar + 24px gap + flexible results */
 .voy-results-layout {
   display: grid;
-  grid-template-columns: 232px 1fr;
-  gap: 19px;
+  grid-template-columns: 280px 1fr;
+  gap: 24px;
   align-items: start;
 }
 
-/* Left Filter Sidebar */
+/* Left Filter Sidebar (sticky with internal scroll) */
 .voy-filter-sidebar {
+  position: sticky;
+  top: var(--pin);
+  align-self: start;
+  max-height: calc(100dvh - var(--pin) - 14px);
+  overflow-y: auto;
   background: #ffffff;
   border: 1px solid #e5e2dc;
-  border-radius: 9px;
+  border-radius: 10px;
   padding: 16px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
 }
 
 .voy-filter-header {
+  position: sticky;
+  top: -16px;
+  background: #ffffff;
+  z-index: 3;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-bottom: 12px;
+  padding: 16px 0 12px;
+  margin-top: -16px;
   border-bottom: 1px solid #eeece6;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .voy-filter-header h2 {
   font-family: var(--font-sans);
-  font-size: 0.96rem;
+  font-size: 0.98rem;
   font-weight: 700;
   color: #191713;
 }
@@ -164,7 +241,7 @@
   background: none;
   border: none;
   padding: 0;
-  font-size: 0.82rem;
+  font-size: 0.83rem;
   font-weight: 600;
   color: #00484b;
   cursor: pointer;
@@ -186,7 +263,7 @@
 
 .voy-filter-group h3 {
   font-family: var(--font-sans);
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   font-weight: 700;
   color: #191713;
   margin-bottom: 10px;
@@ -270,7 +347,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 0.83rem;
+  font-size: 0.84rem;
   color: #303030;
   cursor: pointer;
 }
@@ -282,21 +359,25 @@
   cursor: pointer;
 }
 
-/* Right Results Area */
+/* Right Results Area (sticky sort toolbar above all rows) */
 .voy-results-main {
   min-width: 0;
 }
 
 .voy-sort-bar {
+  position: sticky;
+  top: var(--pin);
+  z-index: 20;
   background: #ffffff;
   border: 1px solid #e5e2dc;
-  border-radius: 9px;
+  border-radius: 10px;
   padding: 10px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 16px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.05);
   flex-wrap: wrap;
 }
 
@@ -342,21 +423,7 @@
   font-weight: 600;
 }
 
-.voy-mobile-filter-trigger {
-  display: none;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 12px;
-  border-radius: 7px;
-  border: 1px solid #00484b;
-  background: #ffffff;
-  color: #00484b;
-  font-size: 0.84rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-/* 2-Column Package Grid (6 rows for 12 cards) */
+/* 2-Column Package Grid */
 .voy-results-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -366,7 +433,7 @@
 .voy-result-card {
   background: #ffffff;
   border: 1px solid #e5e2dc;
-  border-radius: 9px;
+  border-radius: 10px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -398,7 +465,7 @@
   position: absolute;
   top: 9px;
   right: 9px;
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(4px);
   color: #191713;
   font-size: 0.74rem;
@@ -538,12 +605,12 @@
   cursor: not-allowed;
 }
 
-/* Modals (Edit Search, Filter Drawer, Package Details) */
+/* Dialogs & Mobile Filter Drawer (above sticky bar z-index: 900) */
 .voy-results-modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 1350;
-  background: rgba(0, 46, 50, 0.55);
+  background: rgba(0, 46, 50, 0.58);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
@@ -554,8 +621,8 @@
 .voy-results-modal-card {
   position: relative;
   width: 100%;
-  max-width: 480px;
-  max-height: 90vh;
+  max-width: 500px;
+  max-height: 90dvh;
   overflow-y: auto;
   background: #ffffff;
   border-radius: 16px;
@@ -563,15 +630,69 @@
   box-shadow: 0 20px 54px rgba(0, 0, 0, 0.24);
 }
 
+.voy-edit-dialog-card {
+  padding: 0;
+  overflow-y: auto;
+}
+
+.voy-edit-hero-banner {
+  position: relative;
+  width: 100%;
+  height: 150px;
+  overflow: hidden;
+  background: #003f46;
+}
+
+.voy-edit-hero-banner img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.voy-edit-hero-banner-fade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 26, 28, 0.2) 0%, rgba(0, 38, 40, 0.84) 100%);
+}
+
+.voy-edit-hero-banner-title {
+  position: absolute;
+  left: 22px;
+  bottom: 14px;
+  z-index: 2;
+  color: #ffffff;
+}
+
+.voy-edit-hero-banner-title span {
+  display: block;
+  font-size: 0.76rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fff0c9;
+  font-weight: 600;
+}
+
+.voy-edit-hero-banner-title h2 {
+  font-family: var(--font-serif);
+  font-size: 1.5rem;
+  color: #ffffff;
+}
+
+.voy-edit-dialog-body {
+  padding: 20px 24px 24px;
+}
+
 .voy-modal-close-btn {
   position: absolute;
-  top: 14px;
-  right: 14px;
-  width: 32px;
-  height: 32px;
+  top: 12px;
+  right: 12px;
+  z-index: 5;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
-  border: 1px solid #e5e2dc;
-  background: #ffffff;
+  border: 1px solid rgba(229, 226, 220, 0.9);
+  background: rgba(255, 255, 255, 0.95);
+  color: #191713;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -582,7 +703,6 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  margin-top: 14px;
 }
 
 .voy-edit-field label {
@@ -601,6 +721,7 @@
   border-radius: 8px;
   padding: 0 12px;
   font-size: 0.9rem;
+  background: #ffffff;
 }
 
 .voy-edit-guests-grid {
@@ -616,8 +737,19 @@
   margin-top: 6px;
 }
 
+.voy-drawer-footer {
+  position: sticky;
+  bottom: -24px;
+  background: #ffffff;
+  padding: 14px 0 4px;
+  margin-top: 16px;
+  border-top: 1px solid #eeece6;
+  display: flex;
+  gap: 10px;
+}
+
 /* Mobile & Tablet Responsive */
-@media (max-width: 900px) {
+@media (max-width: 960px) {
   .voy-results-layout {
     grid-template-columns: 1fr;
   }
@@ -626,61 +758,46 @@
     display: none;
   }
 
-  .voy-mobile-filter-trigger {
+  .voy-mobile-filter-btn-bar {
     display: inline-flex;
+  }
+
+  .voy-sort-bar {
+    position: static;
+  }
+}
+
+@media (max-width: 720px) {
+  .voy-results-container {
+    padding: 0 16px;
+  }
+
+  .voy-destination-hero {
+    height: 220px;
+  }
+
+  .voy-summary-inner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 10px 0;
+  }
+
+  .voy-summary-items {
+    gap: 6px 12px;
+    font-size: 0.84rem;
   }
 
   .voy-summary-divider {
     display: none;
   }
 
-  .voy-summary-items {
-    gap: 10px 16px;
-  }
-}
-
-.voy-summary-top-mobile {
-  display: none;
-}
-
-.voy-summary-collapse-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  background: none;
-  border: none;
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: #00484b;
-  cursor: pointer;
-}
-
-@media (max-width: 640px) {
-  .voy-results-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .voy-summary-bar {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .voy-summary-top-mobile {
-    display: flex;
-    align-items: center;
+  .voy-summary-actions-mobile {
     justify-content: space-between;
   }
 
-  .voy-summary-desktop-loc {
-    display: none;
-  }
-
-  .voy-summary-items.is-collapsed-mobile {
-    display: none;
-  }
-
-  .voy-edit-search-btn {
-    justify-content: center;
+  .voy-results-grid {
+    grid-template-columns: 1fr;
   }
 
   .voy-edit-guests-grid {
