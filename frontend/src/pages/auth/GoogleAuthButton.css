@@ -1,0 +1,37 @@
+.voy-google-wrap {
+  position: relative;
+  width: 100%;
+  height: 48px;
+}
+
+.voy-google-btn {
+  width: 100%;
+  height: 48px;
+  background: #ffffff;
+  border: 1px solid #bfc5c4;
+  border-radius: 10px;
+  color: #141414;
+  font-size: 0.95rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.voy-google-btn:hover {
+  background: #fcfaf6;
+  border-color: #8a9290;
+}
+
+.voy-google-gis-overlay {
+  position: absolute;
+  inset: 0;
+  opacity: 0.001;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

@@ -3,12 +3,12 @@ import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from './context/AuthContext';
 import Navbar from './pages/components/common/Navbar';
 import Footer from './pages/components/common/Footer';
-import LoginModal from './pages/components/common/LoginModal';
+import AuthModal from './pages/components/common/AuthModal';
 import ProtectedRoute from './pages/components/common/ProtectedRoute';
 import HomePage from './pages/index';
 import TripResults from './pages/TripResults';
-import MyBookings from './pages/traveller/bookings/MyBookings';
-import BookingDetails from './pages/traveller/bookings/BookingDetails';
+import MyBookings from './pages/user/bookings/MyBookings';
+import BookingDetails from './pages/user/bookings/BookingDetails';
 import './App.css';
 
 const InfoPage = ({ title, subtitle }) => (
@@ -64,7 +64,7 @@ function App() {
               <Route
                 path="/my-bookings"
                 element={
-                  <ProtectedRoute allowedRoles={['traveller', 'admin']}>
+                  <ProtectedRoute allowedRoles={['user', 'super_admin']}>
                     <MyBookings />
                   </ProtectedRoute>
                 }
@@ -72,23 +72,69 @@ function App() {
               <Route
                 path="/my-bookings/:bookingId"
                 element={
-                  <ProtectedRoute allowedRoles={['traveller', 'admin']}>
+                  <ProtectedRoute allowedRoles={['user', 'super_admin']}>
                     <BookingDetails />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/super-admin/dashboard"
+                element={
+                  <ProtectedRoute allowedRoles={['super_admin']}>
+                    <InfoPage
+                      title="Super Admin Dashboard"
+                      subtitle="Manage platform operations, partners, guides, and system health."
+                    />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/hotel-partner/dashboard"
+                element={
+                  <ProtectedRoute allowedRoles={['hotel_partner']}>
+                    <InfoPage
+                      title="Hotel Partner Dashboard"
+                      subtitle="Manage your verified properties, room inventory, and reservations."
+                    />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/guide/dashboard"
+                element={
+                  <ProtectedRoute allowedRoles={['guide']}>
+                    <InfoPage
+                      title="Local Guide Dashboard"
+                      subtitle="Manage your guided tours, availability, and traveller requests."
+                    />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/travel-agency/dashboard"
+                element={
+                  <ProtectedRoute allowedRoles={['travel_agency']}>
+                    <InfoPage
+                      title="Travel Agency Dashboard"
+                      subtitle="Manage your curated tour packages, departures, and bookings."
+                    />
                   </ProtectedRoute>
                 }
               />
               <Route
                 path="/profile"
                 element={
-                  <ProtectedRoute allowedRoles={['traveller', 'hotel_partner', 'travel_agency', 'local_guide', 'admin']}>
-                    <InfoPage title="My Profile" subtitle="Manage your Voyantra traveller profile and preferences." />
+                  <ProtectedRoute
+                    allowedRoles={['user', 'hotel_partner', 'travel_agency', 'guide', 'super_admin']}
+                  >
+                    <InfoPage title="My Profile" subtitle="Manage your Voyantra profile and preferences." />
                   </ProtectedRoute>
                 }
               />
               <Route
                 path="/wishlist"
                 element={
-                  <ProtectedRoute allowedRoles={['traveller', 'admin']}>
+                  <ProtectedRoute allowedRoles={['user', 'super_admin']}>
                     <InfoPage title="Saved Wishlist" subtitle="Your saved escapes and favourite destinations." />
                   </ProtectedRoute>
                 }
@@ -96,9 +142,27 @@ function App() {
               <Route
                 path="/payment-history"
                 element={
-                  <ProtectedRoute allowedRoles={['traveller', 'admin']}>
+                  <ProtectedRoute allowedRoles={['user', 'super_admin']}>
                     <InfoPage title="Payment History" subtitle="View your Razorpay receipts, invoices, and refund status." />
                   </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/terms"
+                element={
+                  <InfoPage
+                    title="Terms of Service"
+                    subtitle="Review Voyantra's booking terms, traveller guidelines, and partner policies."
+                  />
+                }
+              />
+              <Route
+                path="/privacy"
+                element={
+                  <InfoPage
+                    title="Privacy Policy"
+                    subtitle="Learn how Voyantra protects your personal data, sessions, and travel records."
+                  />
                 }
               />
               <Route
@@ -122,7 +186,7 @@ function App() {
             </Routes>
           </main>
           <Footer />
-          <LoginModal />
+          <AuthModal />
           <Toaster
             position="top-right"
             toastOptions={{

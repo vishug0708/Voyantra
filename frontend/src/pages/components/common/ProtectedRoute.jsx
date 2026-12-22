@@ -3,7 +3,14 @@ import { Navigate } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
 import Loader from './Loader';
 
-const ProtectedRoute = ({ children, allowedRoles = ['traveller', 'admin'] }) => {
+const normalizeRole = (role) => {
+  if (role === 'admin') return 'super_admin';
+  if (role === 'local_guide') return 'guide';
+  if (role === 'traveller') return 'user';
+  return role;
+};
+
+const ProtectedRoute = ({ children, allowedRoles = ['user', 'super_admin'] }) => {
   const { isAuthenticated, user, loading, openLoginModal } = useAuth();
 
   useEffect(() => {
@@ -20,7 +27,10 @@ const ProtectedRoute = ({ children, allowedRoles = ['traveller', 'admin'] }) => 
     return <Navigate to="/" replace />;
   }
 
-  if (allowedRoles.length && !allowedRoles.includes(user.role)) {
+  const userRole = normalizeRole(user?.role);
+  const normalizedAllowed = allowedRoles.map(normalizeRole);
+
+  if (allowedRoles.length && !normalizedAllowed.includes(userRole)) {
     return <Navigate to="/" replace />;
   }
 

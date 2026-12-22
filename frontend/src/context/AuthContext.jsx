@@ -1,10 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import api, { setUnauthorizedHandler } from '../services/api';
 
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
+  const navigate = useNavigate();
+
   const [user, setUser] = useState(() => {
     try {
       const saved = localStorage.getItem('voyantra_user');
@@ -15,7 +18,10 @@ export const AuthProvider = ({ children }) => {
   });
   const [loading, setLoading] = useState(() => Boolean(localStorage.getItem('voyantra_token')));
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authModalMode, setAuthModalMode] = useState('login');
+  const [authModalView, setAuthModalView] = useState('login');
+  const [otpContext, setOtpContext] = useState(null);
+  const [googlePendingData, setGooglePendingData] = useState(null);
+  const [resetToken, setResetToken] = useState(null);
 
   const clearSession = useCallback(() => {
     localStorage.removeItem('voyantra_token');
@@ -55,37 +61,164 @@ export const AuthProvider = ({ children }) => {
     return () => controller.abort();
   }, [clearSession]);
 
-  const persistAuth = (data) => {
-    if (data?.token) {
-      localStorage.setItem('voyantra_token', data.token);
-    }
-    if (data?.user) {
-      localStorage.setItem('voyantra_user', JSON.stringify(data.user));
-      setUser(data.user);
-    }
-  };
+  const persistAuth = useCallback(
+    (data, toastMessage) => {
+      if (data?.token) {
+        localStorage.setItem('voyantra_token', data.token);
+      }
+      if (data?.user) {
+        localStorage.setItem('voyantra_user', JSON.stringify(data.user));
+        setUser(data.user);
+        setAuthModalOpen(false);
+        setOtpContext(null);
+        setGooglePendingData(null);
+        setResetToken(null);
+        toast.success(toastMessage || `Welcome back, ${data.user.firstName}!`);
 
-  const login = async ({ email, password }) => {
-    const res = await api.post('/auth/login', { email, password });
+        if (data.user.redirectTo) {
+          navigate(data.user.redirectTo);
+        }
+      }
+    },
+    [navigate]
+  );
+
+  const loginWithPassword = async ({ identifier, password, rememberMe }) => {
+    const res = await api.post('/auth/login', { identifier, password, rememberMe });
     persistAuth(res.data.data);
-    setAuthModalOpen(false);
-    toast.success(`Welcome back, ${res.data.data.user.firstName}!`);
     return res.data.data.user;
   };
 
-  const register = async ({ fullName, email, password, role = 'traveller' }) => {
-    const res = await api.post('/auth/register', { fullName, email, password, role });
-    persistAuth(res.data.data);
-    setAuthModalOpen(false);
-    toast.success(`Welcome to VOYANTRA, ${res.data.data.user.firstName}!`);
-    return res.data.data.user;
+  const initiateRegistration = async (payload) => {
+    const res = await api.post('/auth/register', payload);
+    const data = res.data.data;
+    setOtpContext({
+      purpose: 'registration',
+      email: data.email,
+      maskedEmail: data.maskedEmail,
+      challengeId: data.challengeId,
+      resendSeconds: data.resendSeconds || 60,
+    });
+    setAuthModalView('verify-otp');
+    toast.success('Verification code sent to your email.');
+    return data;
   };
 
-  const loginWithGoogle = async (idToken, role = 'traveller') => {
-    const res = await api.post('/auth/google', { idToken, role });
+  const sendLoginOtp = async (email) => {
+    const res = await api.post('/auth/email-otp/send', { email });
+    const data = res.data.data;
+    setOtpContext({
+      purpose: 'login',
+      email: data.email,
+      maskedEmail: data.maskedEmail,
+      challengeId: data.challengeId,
+      resendSeconds: data.resendSeconds || 60,
+    });
+    setAuthModalView('verify-otp');
+    toast.success('If eligible, a 6-digit code has been sent to your email.');
+    return data;
+  };
+
+  const initiateForgotPassword = async (email) => {
+    const res = await api.post('/auth/forgot-password', { email });
+    const data = res.data.data;
+    setOtpContext({
+      purpose: 'forgot_password',
+      email: data.email,
+      maskedEmail: data.maskedEmail,
+      challengeId: data.challengeId,
+      resendSeconds: data.resendSeconds || 60,
+    });
+    setAuthModalView('verify-otp');
+    toast.success('Verification code sent to your email.');
+    return data;
+  };
+
+  const verifyOtpChallenge = async (otp) => {
+    if (!otpContext?.challengeId || !otpContext?.email) {
+      throw new Error('Verification session expired. Please request a new OTP.');
+    }
+
+    const { purpose, challengeId, email } = otpContext;
+
+    if (purpose === 'registration') {
+      const res = await api.post('/auth/register/verify-email', { challengeId, email, otp });
+      persistAuth(res.data.data, 'Account created & verified! Welcome to VOYANTRA.');
+      return res.data.data;
+    }
+
+    if (purpose === 'forgot_password') {
+      const res = await api.post('/auth/forgot-password/verify-otp', { challengeId, email, otp });
+      setResetToken(res.data.data.resetToken);
+      setAuthModalView('reset-password');
+      toast.success('Email verified. Please set your new password.');
+      return res.data.data;
+    }
+
+    const res = await api.post('/auth/email-otp/verify', { challengeId, email, otp });
     persistAuth(res.data.data);
-    setAuthModalOpen(false);
-    toast.success(`Signed in as ${res.data.data.user.firstName}`);
+    return res.data.data;
+  };
+
+  const resendOtpChallenge = async () => {
+    if (!otpContext?.email || !otpContext?.purpose) {
+      throw new Error('No active verification request.');
+    }
+    const res = await api.post('/auth/email-otp/resend', {
+      email: otpContext.email,
+      purpose: otpContext.purpose,
+    });
+    const data = res.data.data;
+    setOtpContext((prev) => ({
+      ...prev,
+      challengeId: data.challengeId,
+      maskedEmail: data.maskedEmail,
+      resendSeconds: data.resendSeconds || 60,
+    }));
+    return data;
+  };
+
+  const completePasswordReset = async ({ newPassword, confirmPassword }) => {
+    const res = await api.post('/auth/reset-password', {
+      resetToken,
+      newPassword,
+      confirmPassword,
+    });
+    setResetToken(null);
+    setOtpContext(null);
+    setAuthModalView('login');
+    toast.success(res.data?.data?.message || 'Password updated! Please log in.');
+    return res.data.data;
+  };
+
+  const handleGoogleCredential = async (idToken) => {
+    const res = await api.post('/auth/google', { idToken });
+    const data = res.data.data;
+    if (data.needsProfileCompletion) {
+      setGooglePendingData({
+        idToken,
+        email: data.googleProfile?.email,
+        fullName: data.googleProfile?.fullName,
+      });
+      setAuthModalView('complete-google-profile');
+      return data;
+    }
+    persistAuth(data);
+    return data.user;
+  };
+
+  const completeGoogleSignup = async ({ username, countryCode, mobile, termsAccepted }) => {
+    if (!googlePendingData?.idToken) {
+      throw new Error('Google sign-in session expired.');
+    }
+    const res = await api.post('/auth/google/complete-profile', {
+      idToken: googlePendingData.idToken,
+      username,
+      countryCode,
+      mobile,
+      termsAccepted,
+    });
+    persistAuth(res.data.data, 'Welcome to VOYANTRA!');
     return res.data.data.user;
   };
 
@@ -100,8 +233,9 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const openLoginModal = (mode = 'login') => {
-    setAuthModalMode(mode);
+  const openLoginModal = (view = 'login') => {
+    const normalizedView = view === 'register' ? 'create-account' : view;
+    setAuthModalView(normalizedView);
     setAuthModalOpen(true);
   };
 
@@ -116,13 +250,22 @@ export const AuthProvider = ({ children }) => {
         isAuthenticated: Boolean(user),
         loading,
         authModalOpen,
-        authModalMode,
-        setAuthModalMode,
+        authModalView,
+        setAuthModalView,
+        otpContext,
+        setOtpContext,
+        googlePendingData,
         openLoginModal,
         closeLoginModal,
-        login,
-        register,
-        loginWithGoogle,
+        loginWithPassword,
+        initiateRegistration,
+        sendLoginOtp,
+        initiateForgotPassword,
+        verifyOtpChallenge,
+        resendOtpChallenge,
+        completePasswordReset,
+        handleGoogleCredential,
+        completeGoogleSignup,
         logout,
       }}
     >

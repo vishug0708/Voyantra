@@ -1,0 +1,18 @@
+.voy-email-otp-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.voy-otp-helper-text {
+  font-size: 0.82rem;
+  color: #6b7280;
+  margin-top: 2px;
+}
+
+.voy-otp-traveller-note {
+  text-align: center;
+  font-size: 0.82rem;
+  color: #6b7280;
+  margin-top: -4px;
+}

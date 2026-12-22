@@ -1,0 +1,113 @@
+.voy-verify-otp-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.voy-masked-email-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid #bfc5c4;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.voy-masked-email-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #6b7280;
+  min-width: 0;
+}
+
+.voy-masked-email-left span {
+  font-size: 0.94rem;
+  color: #141414;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.voy-edit-email-btn {
+  background: none;
+  border: none;
+  padding: 4px 6px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #005b59;
+  cursor: pointer;
+}
+
+.voy-edit-email-btn:hover {
+  text-decoration: underline;
+}
+
+.voy-otp-boxes {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 12px;
+}
+
+.voy-otp-box {
+  width: 100%;
+  height: 58px;
+  border: 1.5px solid #bfc5c4;
+  border-radius: 12px;
+  background: #ffffff;
+  text-align: center;
+  font-size: 1.45rem;
+  font-weight: 700;
+  color: #141414;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.voy-otp-box:focus,
+.voy-otp-box.has-value {
+  border-color: #005b59;
+  box-shadow: 0 0 0 3px rgba(0, 91, 89, 0.1);
+}
+
+.voy-otp-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.83rem;
+  color: #4b5563;
+  flex-wrap: wrap;
+}
+
+.voy-otp-countdown {
+  font-variant-numeric: tabular-nums;
+  color: #6b7280;
+  font-weight: 500;
+}
+
+.voy-resend-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #005b59;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+@media (max-width: 520px) {
+  .voy-otp-boxes {
+    gap: 8px;
+  }
+
+  .voy-otp-box {
+    height: 48px;
+    font-size: 1.2rem;
+    border-radius: 10px;
+  }
+}

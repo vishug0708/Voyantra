@@ -1,0 +1,302 @@
+.voy-auth-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  background: rgba(0, 46, 50, 0.58);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  animation: voyAuthFadeIn 0.22s ease;
+}
+
+.voy-auth-modal {
+  position: relative;
+  width: 100%;
+  max-height: 92vh;
+  overflow-y: auto;
+  background: #ffffff;
+  border-radius: 30px;
+  padding: 36px 40px 32px;
+  box-shadow: 0 24px 64px rgba(0, 32, 35, 0.28);
+  animation: voyAuthSlideUp 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.voy-auth-modal--sm {
+  max-width: 580px;
+}
+
+.voy-auth-modal--md {
+  max-width: 620px;
+}
+
+.voy-auth-modal--lg {
+  max-width: 650px;
+}
+
+.voy-auth-close {
+  position: absolute;
+  top: 22px;
+  right: 24px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: #303030;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.voy-auth-close:hover {
+  background: #f3f4f6;
+  color: #141414;
+}
+
+.voy-auth-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.voy-auth-logo {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+
+.voy-auth-brand span {
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  color: #004b49;
+  text-transform: uppercase;
+}
+
+/* Shared Auth View Typography & Elements */
+.voy-auth-header {
+  text-align: center;
+  margin-bottom: 22px;
+}
+
+.voy-auth-header h2 {
+  font-family: var(--font-serif);
+  font-size: 2.05rem;
+  font-weight: 700;
+  color: #141414;
+  margin-bottom: 6px;
+}
+
+.voy-auth-gold-underline {
+  display: block;
+  margin: 0 auto 10px;
+}
+
+.voy-auth-header p {
+  font-size: 0.94rem;
+  color: #4b5563;
+  line-height: 1.5;
+  max-width: 440px;
+  margin: 0 auto;
+}
+
+.voy-auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 22px;
+}
+
+.voy-auth-tab {
+  height: 44px;
+  border-radius: 10px;
+  border: none;
+  background: #e9ecef;
+  color: #141414;
+  font-size: 0.94rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.voy-auth-tab.is-active {
+  background: #004b49;
+  color: #ffffff;
+}
+
+.voy-auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.voy-auth-field label {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #141414;
+}
+
+.voy-auth-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid #bfc5c4;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #6b7280;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.voy-auth-input-wrap:focus-within {
+  border-color: #005b59;
+  box-shadow: 0 0 0 3px rgba(0, 91, 89, 0.1);
+}
+
+.voy-auth-input-wrap.has-error {
+  border-color: #c62828;
+}
+
+.voy-auth-input-wrap input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 0.94rem;
+  color: #141414;
+}
+
+.voy-auth-input-wrap input::placeholder {
+  color: #8a9290;
+}
+
+.voy-auth-eye-btn {
+  background: none;
+  border: none;
+  padding: 4px;
+  color: #6b7280;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+
+.voy-auth-error {
+  font-size: 0.8rem;
+  color: #c62828;
+  font-weight: 500;
+}
+
+.voy-auth-banner-error {
+  background: #fdecea;
+  border: 1px solid #f5c2c0;
+  color: #c62828;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 0.88rem;
+  margin-bottom: 14px;
+}
+
+.voy-auth-primary-btn {
+  width: 100%;
+  height: 54px;
+  border: none;
+  border-radius: 10px;
+  background: #004b49;
+  color: #ffffff;
+  font-size: 1rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color 0.2s ease, transform 0.2s ease;
+}
+
+.voy-auth-primary-btn:hover:not(:disabled) {
+  background: #003f46;
+}
+
+.voy-auth-primary-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.voy-auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 18px 0;
+  color: #6b7280;
+  font-size: 0.88rem;
+}
+
+.voy-auth-divider::before,
+.voy-auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #e5e2dc;
+}
+
+.voy-auth-switch {
+  margin-top: 18px;
+  text-align: center;
+  font-size: 0.92rem;
+  color: #303030;
+}
+
+.voy-auth-switch button {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #005b59;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+@keyframes voyAuthFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes voyAuthSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 640px) {
+  .voy-auth-backdrop {
+    padding: 12px;
+  }
+
+  .voy-auth-modal {
+    max-width: 94% !important;
+    border-radius: 24px;
+    padding: 28px 20px 24px;
+  }
+
+  .voy-auth-header h2 {
+    font-size: 1.7rem;
+  }
+}

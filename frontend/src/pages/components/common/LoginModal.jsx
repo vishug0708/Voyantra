@@ -5,7 +5,7 @@ import { useAuth } from '../../../context/AuthContext';
 import './LoginModal.css';
 
 const ROLES = [
-  { value: 'traveller', label: 'Traveller' },
+  { value: 'user', label: 'User' },
   { value: 'hotel_partner', label: 'Hotel Partner' },
   { value: 'travel_agency', label: 'Travel Agency' },
   { value: 'local_guide', label: 'Local Guide' },
@@ -25,7 +25,7 @@ const LoginModal = () => {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState('traveller');
+  const [role, setRole] = useState('user');
   const [submitting, setSubmitting] = useState(false);
 
   if (!authModalOpen) return null;
