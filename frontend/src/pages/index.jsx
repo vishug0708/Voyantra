@@ -99,11 +99,6 @@ const DEFAULT_DESTINATIONS = [
   { id: 5, name: 'Maldives', slug: 'maldives' },
 ];
 
-const formatShortDate = (date) => {
-  if (!date) return '';
-  return date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
-};
-
 const toIsoDate = (date) => {
   if (!date) return '';
   const y = date.getFullYear();
@@ -127,8 +122,7 @@ const HomePage = () => {
   const [suggestions, setSuggestions] = useState([]);
   const [showDestDropdown, setShowDestDropdown] = useState(false);
 
-  const [startDate, setStartDate] = useState(null);
-  const [endDate, setEndDate] = useState(null);
+  const [travelDate, setTravelDate] = useState(null);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const now = new Date();
@@ -250,33 +244,17 @@ const HomePage = () => {
 
   const handleDayClick = (day) => {
     if (day < today) return;
-    if (!startDate || (startDate && endDate)) {
-      setStartDate(day);
-      setEndDate(null);
-    } else if (day < startDate) {
-      setStartDate(day);
-      setEndDate(null);
-    } else {
-      setEndDate(day);
-    }
+    setTravelDate(day);
   };
 
-  const nightsCount = useMemo(() => {
-    if (!startDate || !endDate) return 0;
-    return Math.round((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
-  }, [startDate, endDate]);
-
-  const daysCount = nightsCount > 0 ? nightsCount + 1 : 0;
-
   const dateSummaryText = useMemo(() => {
-    if (startDate && endDate) {
-      return `${formatShortDate(startDate)} – ${formatShortDate(endDate)} (${daysCount}D/${nightsCount}N)`;
-    }
-    if (startDate) {
-      return `${formatShortDate(startDate)} – Select end`;
-    }
-    return '';
-  }, [startDate, endDate, daysCount, nightsCount]);
+    if (!travelDate) return '';
+    return travelDate.toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+  }, [travelDate]);
 
   const travellerSummary = useMemo(() => {
     const parts = [`${adults} Adult${adults > 1 ? 's' : ''}`];
@@ -292,25 +270,25 @@ const HomePage = () => {
       toast.error('Please select or enter a destination.');
       return;
     }
-    if (!startDate || !endDate) {
-      toast.error('Please select your travel start and end dates.');
+    if (!travelDate || travelDate < today) {
+      toast.error('Please select a travel date today or later.');
       return;
     }
-    if (adults < 1) {
+    const safeAdults = Math.max(1, Math.floor(Number(adults) || 0));
+    const safeChildren = Math.max(0, Math.floor(Number(children) || 0));
+    const safeInfants = Math.max(0, Math.floor(Number(infants) || 0));
+    if (safeAdults < 1) {
       toast.error('At least 1 adult traveller is required.');
       return;
     }
 
     const params = new URLSearchParams({
       destination: destValue,
-      startDate: toIsoDate(startDate),
-      endDate: toIsoDate(endDate),
-      days: String(daysCount),
-      nights: String(nightsCount),
-      adults: String(adults),
-      children: String(children),
-      infants: String(infants),
-      tripStyle,
+      travelDate: toIsoDate(travelDate),
+      adults: String(safeAdults),
+      children: String(safeChildren),
+      ...(safeInfants > 0 ? { infants: String(safeInfants) } : {}),
+      style: tripStyle || 'Any style',
     });
 
     navigate(`/trip-results?${params.toString()}`);
@@ -417,9 +395,9 @@ const HomePage = () => {
                 )}
               </div>
 
-              {/* Travel dates */}
+              {/* Travel date */}
               <div className="escape-field-group" ref={dateRef}>
-                <label>Travel dates</label>
+                <label>Travel date</label>
                 <button
                   type="button"
                   className="escape-input-box escape-trigger-btn"
@@ -427,7 +405,7 @@ const HomePage = () => {
                 >
                   <CalendarIcon size={17} className="escape-field-icon" />
                   <span className={dateSummaryText ? 'escape-val-active' : 'escape-val-placeholder'}>
-                    {dateSummaryText || 'Select dates'}
+                    {dateSummaryText || 'Select date'}
                   </span>
                 </button>
 
@@ -474,10 +452,7 @@ const HomePage = () => {
                       {calendarDays.map((day, idx) => {
                         if (!day) return <span key={`empty-${idx}`} />;
                         const isPast = day < today;
-                        const isStart = startDate && day.getTime() === startDate.getTime();
-                        const isEnd = endDate && day.getTime() === endDate.getTime();
-                        const inRange =
-                          startDate && endDate && day > startDate && day < endDate;
+                        const isSelected = travelDate && day.getTime() === travelDate.getTime();
 
                         return (
                           <button
@@ -486,8 +461,8 @@ const HomePage = () => {
                             disabled={isPast}
                             onClick={() => handleDayClick(day)}
                             className={`calendar-day-btn ${isPast ? 'is-past' : ''} ${
-                              isStart || isEnd ? 'is-selected' : ''
-                            } ${inRange ? 'is-in-range' : ''}`}
+                              isSelected ? 'is-selected' : ''
+                            }`}
                           >
                             {day.getDate()}
                           </button>
@@ -497,16 +472,13 @@ const HomePage = () => {
 
                     <div className="calendar-footer">
                       <span className="calendar-duration-info">
-                        {daysCount > 0 ? `${daysCount} Days / ${nightsCount} Nights` : 'Pick range'}
+                        {dateSummaryText || 'Pick travel date'}
                       </span>
                       <div className="calendar-footer-actions">
                         <button
                           type="button"
                           className="calendar-clear-btn"
-                          onClick={() => {
-                            setStartDate(null);
-                            setEndDate(null);
-                          }}
+                          onClick={() => setTravelDate(null)}
                         >
                           Clear
                         </button>
