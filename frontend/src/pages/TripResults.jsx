@@ -18,6 +18,7 @@ import { useAuth } from '../context/AuthContext';
 import { GOA_IMAGE_BY_SLUG, GOA_REFERENCE_PACKAGES } from '../data/goaTripsFixture';
 import { DUBAI_IMAGE_BY_SLUG, DUBAI_REFERENCE_PACKAGES } from '../data/dubaiTripsFixture';
 import { ABU_DHABI_IMAGE_BY_SLUG, ABU_DHABI_REFERENCE_PACKAGES } from '../data/abuDhabiTripsFixture';
+import { FUJAIRAH_IMAGE_BY_SLUG, FUJAIRAH_REFERENCE_PACKAGES } from '../data/fujairahTripsFixture';
 import { cardImage } from '../voyantraCardImages.js';
 import { assetUrl, HERO_IMAGES } from '../data/catalogData';
 import Loader from './components/common/Loader';
@@ -89,6 +90,36 @@ const DESTINATION_FILTER_CONFIG = {
     themes: ['Family & Kids', 'Luxury Escape', 'Cultural & Heritage', 'Honeymoon', 'Adventure'],
     showCustomerRating: false,
   },
+  fujairah: {
+    minPrice: 30000,
+    maxPrice: 200000,
+    step: 1000,
+    durations: ['1–2 Nights', '3–4 Nights', '5–6 Nights', '7+ Nights'],
+    starRatings: ['3 Star', '4 Star', '5 Star', 'Luxury Resort', 'Ultra Luxury'],
+    stayTransfers: [
+      'Flights Included',
+      'Beach Resort',
+      'Airport Transfers',
+      'Private Cab',
+      'Mountain Tour',
+    ],
+    attractions: [
+      'Snoopy Island',
+      'Al Bidya Mosque',
+      'Fujairah Fort',
+      'Khorfakkan Waterfall',
+      'Al Aqah Beach',
+      'Sheikh Zayed Mosque Fujairah',
+    ],
+    themes: [
+      'Beach & Snorkeling',
+      'Mountain & Adventure',
+      'Family & Kids',
+      'Honeymoon',
+      'Cultural Heritage',
+    ],
+    showCustomerRating: false,
+  },
   default: {
     minPrice: 10000,
     maxPrice: 80000,
@@ -112,6 +143,7 @@ const getConfigForDestination = (destination) => {
   const key = String(destination || '').trim().toLowerCase();
   if (key === 'dubai') return DESTINATION_FILTER_CONFIG.dubai;
   if (key === 'abu dhabi') return DESTINATION_FILTER_CONFIG.abudhabi;
+  if (key === 'fujairah') return DESTINATION_FILTER_CONFIG.fujairah;
   return DESTINATION_FILTER_CONFIG.default;
 };
 
@@ -141,6 +173,9 @@ const getResultsSubtitle = (destination, style) => {
   if (destKey === 'abu dhabi') {
     return 'Showing curated packages across Abu Dhabi, Yas Island & desert getaways';
   }
+  if (destKey === 'fujairah') {
+    return 'Showing curated packages across Fujairah beaches, Hajar Mountains & historic forts';
+  }
   const s = String(style || 'Any style').trim().toLowerCase();
   if (s === 'honeymoon') {
     return 'Showing best matching packages for your romantic honeymoon getaway';
@@ -158,6 +193,7 @@ const mapApiPackage = (pkg, index) => {
   const joined = inclusions.join(' ').toLowerCase();
 
   const fallbackImg =
+    FUJAIRAH_IMAGE_BY_SLUG[slug] ||
     ABU_DHABI_IMAGE_BY_SLUG[slug] ||
     DUBAI_IMAGE_BY_SLUG[slug] ||
     GOA_IMAGE_BY_SLUG[slug] ||
@@ -270,7 +306,7 @@ const FilterSidebarContent = ({ config, filters, setFilters, onClearAll }) => {
       <div className="voy-filter-group">
         <h3>Duration</h3>
         <div className="voy-checkbox-list">
-          {DURATION_OPTIONS.map((opt) => (
+          {(config.durations || DURATION_OPTIONS).map((opt) => (
             <label key={opt} className="voy-checkbox-item">
               <input
                 type="checkbox"
@@ -442,6 +478,11 @@ const TripResults = () => {
             setUsingSampleFixture(true);
             return;
           }
+          if (destKey === 'fujairah') {
+            setPackages(FUJAIRAH_REFERENCE_PACKAGES);
+            setUsingSampleFixture(true);
+            return;
+          }
           if (destKey === 'goa') {
             setPackages(GOA_REFERENCE_PACKAGES);
             setUsingSampleFixture(true);
@@ -462,6 +503,9 @@ const TripResults = () => {
           setUsingSampleFixture(true);
         } else if (destKey === 'abu dhabi') {
           setPackages(ABU_DHABI_REFERENCE_PACKAGES);
+          setUsingSampleFixture(true);
+        } else if (destKey === 'fujairah') {
+          setPackages(FUJAIRAH_REFERENCE_PACKAGES);
           setUsingSampleFixture(true);
         } else if (destKey === 'goa') {
           setPackages(GOA_REFERENCE_PACKAGES);
@@ -551,6 +595,7 @@ const TripResults = () => {
       if (filters.durations.length > 0) {
         const n = pkg.actualNights;
         const matchesDuration = filters.durations.some((range) => {
+          if (range === '1–2 Nights') return n >= 1 && n <= 2;
           if (range === '3–4 Nights') return n >= 3 && n <= 4;
           if (range === '5–6 Nights') return n >= 5 && n <= 6;
           if (range === '7+ Nights') return n >= 7;
@@ -607,14 +652,18 @@ const TripResults = () => {
   const destLower = destination.trim().toLowerCase();
   const isDubai = destLower === 'dubai';
   const isAbuDhabi = destLower === 'abu dhabi';
+  const isFujairah = destLower === 'fujairah';
   const locationLabel = isDubai
     ? 'Dubai, UAE'
     : isAbuDhabi
       ? 'Abu Dhabi, UAE'
-      : destLower === 'goa'
-        ? 'Goa, India'
-        : destination;
-  const isInternational = isDubai || isAbuDhabi || packages.some((p) => p.region === 'international');
+      : isFujairah
+        ? 'Fujairah, UAE'
+        : destLower === 'goa'
+          ? 'Goa, India'
+          : destination;
+  const isInternational =
+    isDubai || isAbuDhabi || isFujairah || packages.some((p) => p.region === 'international');
 
   const sortOptions = useMemo(
     () => [
