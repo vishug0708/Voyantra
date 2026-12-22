@@ -15,16 +15,46 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-const approvedLocalOrigins = [
+// Render runs behind a reverse proxy; required for express-rate-limit & accurate req.ip
+app.set('trust proxy', 1);
+
+const normalizeOrigin = (origin) => String(origin || '').trim().replace(/\/+$/, '');
+
+const envOrigins = String(process.env.CLIENT_URL || '')
+  .split(',')
+  .map(normalizeOrigin)
+  .filter(Boolean);
+
+const approvedOrigins = [
+  'https://voyantra-self.vercel.app',
   'http://localhost:5173',
   'http://localhost:4173',
   'http://127.0.0.1:5173',
   'http://127.0.0.1:4173',
+  ...envOrigins,
 ];
 
-const allowedOrigins = new Set(
-  [process.env.CLIENT_URL, ...approvedLocalOrigins].filter(Boolean)
-);
+const allowedOrigins = new Set(approvedOrigins);
+
+const corsOptions = {
+  origin: (origin, callback) => {
+    if (!origin) {
+      return callback(null, true);
+    }
+    const normalized = normalizeOrigin(origin);
+    if (allowedOrigins.has(normalized)) {
+      return callback(null, true);
+    }
+    const err = new Error(`Origin ${normalized} not allowed by CORS policy.`);
+    err.statusCode = 403;
+    err.isOperational = true;
+    return callback(err);
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  optionsSuccessStatus: 204,
+};
 
 app.use(
   helmet({
@@ -32,19 +62,8 @@ app.use(
   })
 );
 
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      if (!origin || allowedOrigins.has(origin)) {
-        return callback(null, true);
-      }
-      return callback(new Error('Origin not allowed by CORS policy.'));
-    },
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-  })
-);
+app.use(cors(corsOptions));
+app.options('/{*splat}', cors(corsOptions));
 
 app.use(
   express.json({

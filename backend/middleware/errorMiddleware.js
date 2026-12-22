@@ -14,18 +14,31 @@ export const notFoundHandler = (req, res, next) => {
 
 export const errorHandler = (err, req, res, _next) => {
   const isProd = process.env.NODE_ENV === 'production';
-  const statusCode = err.statusCode || (err.name === 'ValidationError' ? 400 : 500);
 
-  // Never expose raw SQL/database errors publicly
+  const isMissingTable = err.code === 'ER_NO_SUCH_TABLE';
+  const isDbConnectionError =
+    err.code === 'ECONNREFUSED' ||
+    err.code === 'ETIMEDOUT' ||
+    err.code === 'ENOTFOUND' ||
+    err.code === 'PROTOCOL_CONNECTION_LOST';
   const isDatabaseError = Boolean(err.sqlState || err.errno || err.code?.startsWith('ER_'));
-  const message =
-    isDatabaseError && isProd
-      ? 'A database error occurred. Please try again later.'
-      : err.isOperational
-        ? err.message
-        : isProd
-          ? 'Internal server error.'
-          : err.message || 'Internal server error.';
+
+  const statusCode =
+    err.statusCode ||
+    (isMissingTable || isDbConnectionError ? 503 : err.name === 'ValidationError' ? 400 : 500);
+
+  let message;
+  if (isMissingTable) {
+    message = 'Database schema is not initialized. Please run voyantra_master.sql.';
+  } else if (isDbConnectionError) {
+    message = 'Database connection unavailable. Please try again shortly.';
+  } else if (isDatabaseError && isProd) {
+    message = 'A database error occurred. Please try again later.';
+  } else if (err.isOperational) {
+    message = err.message;
+  } else {
+    message = isProd ? 'Internal server error.' : err.message || 'Internal server error.';
+  }
 
   if (!isProd || statusCode >= 500) {
     console.error(`[Error ${statusCode}] ${req.method} ${req.originalUrl}:`, err.message);

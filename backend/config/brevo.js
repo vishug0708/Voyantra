@@ -1,6 +1,7 @@
 import axios from 'axios';
 import nodemailer from 'nodemailer';
 import dotenv from 'dotenv';
+import { AppError } from '../middleware/errorMiddleware.js';
 
 dotenv.config();
 
@@ -40,41 +41,62 @@ export const sendTransactionalEmail = async ({ toEmail, toName, subject, htmlCon
 
   // Prefer Brevo HTTPS API (recommended for Render Free where outbound SMTP ports may be blocked)
   if (process.env.BREVO_API_KEY) {
-    const response = await axios.post(
-      BREVO_API_URL,
-      {
-        sender,
-        to: [{ email: toEmail, name: toName || toEmail }],
-        subject,
-        htmlContent,
-        textContent,
-      },
-      {
-        headers: {
-          'api-key': process.env.BREVO_API_KEY,
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
+    try {
+      const response = await axios.post(
+        BREVO_API_URL,
+        {
+          sender,
+          to: [{ email: toEmail, name: toName || toEmail }],
+          subject,
+          htmlContent,
+          textContent,
         },
-        timeout: 10000,
-      }
-    );
-    return { provider: 'brevo_api', messageId: response.data?.messageId };
+        {
+          headers: {
+            'api-key': process.env.BREVO_API_KEY,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          timeout: 10000,
+        }
+      );
+      return { provider: 'brevo_api', messageId: response.data?.messageId };
+    } catch (error) {
+      const status = error.response?.status || 'NETWORK';
+      const detail = error.response?.data?.message || error.message;
+      console.error(`[Brevo API Error ${status}]:`, detail);
+      throw new AppError(
+        'Unable to send verification email right now. Please try again later.',
+        502
+      );
+    }
   }
 
   // Fallback to preserved Brevo SMTP credentials when configured
   const transporter = getSmtpTransporter();
   if (transporter) {
-    const info = await transporter.sendMail({
-      from: `"${sender.name}" <${sender.email}>`,
-      to: toName ? `"${toName}" <${toEmail}>` : toEmail,
-      subject,
-      html: htmlContent,
-      text: textContent,
-    });
-    return { provider: 'brevo_smtp', messageId: info.messageId };
+    try {
+      const info = await transporter.sendMail({
+        from: `"${sender.name}" <${sender.email}>`,
+        to: toName ? `"${toName}" <${toEmail}>` : toEmail,
+        subject,
+        html: htmlContent,
+        text: textContent,
+      });
+      return { provider: 'brevo_smtp', messageId: info.messageId };
+    } catch (error) {
+      console.error('[Brevo SMTP Error]:', error.message);
+      throw new AppError(
+        'Unable to send verification email right now. Please try again later.',
+        502
+      );
+    }
   }
 
   console.warn('[Brevo] Email skipped: neither BREVO_API_KEY nor BREVO_SMTP_USER/PASS is configured.');
+  if (process.env.NODE_ENV === 'production') {
+    throw new AppError('Email service is not configured on the server.', 503);
+  }
   return { skipped: true, reason: 'not_configured' };
 };
 
