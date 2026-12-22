@@ -15,6 +15,7 @@ import {
 import toast from 'react-hot-toast';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { cardImage } from '../voyantraCardImages.js';
 import {
   DEMO_PACKAGES,
   HERO_IMAGES,
@@ -28,10 +29,20 @@ import './components/catalog/CatalogShared.css';
 import './TourPackages.css';
 
 const mapApiPackage = (pkg) => {
-  const destSlug = (pkg.destination_slug || pkg.destination_name || '').toLowerCase();
+  const destSlug = (pkg.destination_slug || pkg.destination_name || '').trim().toLowerCase();
   let fallbackImg = assetUrl(`images/voyantra/destinations/${destSlug}.webp`);
   if (destSlug === 'dubai') fallbackImg = assetUrl('images/voyantra/packages/desert-safari.webp');
   if (destSlug === 'queenstown') fallbackImg = assetUrl('images/voyantra/packages/alpine-lakes.webp');
+
+  const rawImg =
+    pkg.hero_image_url && pkg.hero_image_url.startsWith('/images/voyantra/')
+      ? assetUrl(pkg.hero_image_url)
+      : fallbackImg;
+
+  const resolvedImg = cardImage(
+    `${pkg.title || ''} ${pkg.destination_name || ''} ${destSlug}`,
+    rawImg
+  );
 
   return {
     id: pkg.id,
@@ -46,10 +57,7 @@ const mapApiPackage = (pkg) => {
     durationLabel: pkg.duration_label || `${pkg.duration_days} Days / ${pkg.duration_nights} Nights`,
     price: Number(pkg.base_price || 0),
     inclusions: (pkg.inclusions || []).map((i) => i.label),
-    image:
-      pkg.hero_image_url && pkg.hero_image_url.startsWith('/images/voyantra/')
-        ? assetUrl(pkg.hero_image_url)
-        : fallbackImg,
+    image: resolvedImg,
     description: pkg.description || pkg.subtitle || '',
     isWishlisted: Boolean(pkg.isWishlisted),
     isDemo: false,
@@ -352,10 +360,21 @@ const TourPackages = () => {
                   <article key={pkg.id} className="voy-catalog-card">
                     <div className="voy-card-media">
                       <img
-                        src={pkg.image}
+                        src={cardImage(`${pkg.title} ${pkg.destination}`, pkg.image)}
                         alt={`${pkg.title} in ${pkg.destination}`}
                         loading="lazy"
                         decoding="async"
+                        onError={(e) => {
+                          if (e.currentTarget.dataset.fallbackApplied) return;
+                          e.currentTarget.dataset.fallbackApplied = '1';
+                          const recovered = cardImage(
+                            `${pkg.title} ${pkg.destination}`,
+                            HERO_IMAGES.tourPackages
+                          );
+                          if (recovered && e.currentTarget.src !== recovered) {
+                            e.currentTarget.src = recovered;
+                          }
+                        }}
                       />
                       <span className="voy-badge-top-left">{pkg.durationShort}</span>
                       <button

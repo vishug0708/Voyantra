@@ -2,24 +2,30 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Search, ArrowUpRight } from 'lucide-react';
 import api from '../services/api';
+import { cardImage } from '../voyantraCardImages.js';
 import { DEMO_DESTINATIONS, HERO_IMAGES, assetUrl } from '../data/catalogData';
 import PageHero from './components/catalog/PageHero';
 import Loader from './components/common/Loader';
 import './components/catalog/CatalogShared.css';
 import './Destinations.css';
 
-const mapApiDestination = (d) => ({
-  id: d.id,
-  name: d.name,
-  slug: d.slug,
-  country: d.country,
-  region: d.region,
-  tripCount: Number(d.trip_count || 0),
-  image:
+const mapApiDestination = (d) => {
+  const slug = String(d.slug || d.name || '').trim().toLowerCase();
+  const baseImg =
     d.image_url && d.image_url.startsWith('/images/voyantra/')
       ? assetUrl(d.image_url)
-      : assetUrl(`images/voyantra/destinations/${d.slug === 'malé' ? 'male' : d.slug}.webp`),
-});
+      : assetUrl(`images/voyantra/destinations/${slug === 'malé' ? 'male' : slug}.webp`);
+
+  return {
+    id: d.id,
+    name: d.name,
+    slug: d.slug,
+    country: d.country,
+    region: d.region,
+    tripCount: Number(d.trip_count || 0),
+    image: cardImage(`${d.name || ''} ${d.slug || ''}`, baseImg),
+  };
+};
 
 const Destinations = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -193,10 +199,18 @@ const Destinations = () => {
                   className="voy-dest-card"
                 >
                   <img
-                    src={dest.image}
+                    src={cardImage(dest.name, dest.image)}
                     alt={`${dest.name}, ${dest.country}`}
                     loading="lazy"
                     decoding="async"
+                    onError={(e) => {
+                      if (e.currentTarget.dataset.fallbackApplied) return;
+                      e.currentTarget.dataset.fallbackApplied = '1';
+                      const recovered = cardImage(dest.name, HERO_IMAGES.destinations);
+                      if (recovered && e.currentTarget.src !== recovered) {
+                        e.currentTarget.src = recovered;
+                      }
+                    }}
                   />
                   <div className="voy-dest-card-fade" aria-hidden="true" />
                   <div className="voy-dest-card-overlay">

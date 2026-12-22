@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowUpRight, BedDouble, Utensils, Car } from 'lucide-react';
 import api from '../services/api';
+import { cardImage } from '../voyantraCardImages.js';
+import { assetUrl, HERO_IMAGES } from '../data/catalogData';
 import Loader from './components/common/Loader';
 
 const TripResults = ({ pageTitle = 'Curated escapes' }) => {
@@ -68,8 +70,21 @@ const TripResults = ({ pageTitle = 'Curated escapes' }) => {
             <article key={pkg.id} className="trending-card">
               <div className="trending-card-media">
                 <img
-                  src={pkg.hero_image_url || '/images/packages/ladakh-by-road.jpg'}
+                  src={cardImage(
+                    `${pkg.title} ${pkg.destination_name || ''}`,
+                    pkg.hero_image_url && pkg.hero_image_url.startsWith('/images/voyantra/')
+                      ? assetUrl(pkg.hero_image_url)
+                      : assetUrl(
+                          `images/voyantra/destinations/${(pkg.destination_slug || 'manali').toLowerCase()}.webp`
+                        )
+                  )}
                   alt={pkg.title}
+                  loading="lazy"
+                  onError={(e) => {
+                    if (e.currentTarget.dataset.fallbackApplied) return;
+                    e.currentTarget.dataset.fallbackApplied = '1';
+                    e.currentTarget.src = HERO_IMAGES.tourPackages;
+                  }}
                 />
               </div>
               <div className="trending-card-body">
