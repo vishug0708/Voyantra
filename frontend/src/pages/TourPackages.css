@@ -1,0 +1,75 @@
+.voy-pkg-inclusions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: #004c4c;
+  font-weight: 500;
+}
+
+.voy-pkg-inc-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.8rem;
+}
+
+.voy-detail-hero-img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 14px;
+  margin-bottom: 16px;
+}
+
+.voy-detail-pill {
+  display: inline-block;
+  background: #e6f2f1;
+  color: #004c4c;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 4px 12px;
+  border-radius: 999px;
+  margin-bottom: 8px;
+}
+
+.voy-detail-title {
+  font-family: var(--font-serif);
+  font-size: 1.75rem;
+  margin-bottom: 6px;
+}
+
+.voy-detail-loc {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+  color: #4b5563;
+  margin-bottom: 12px;
+}
+
+.voy-detail-desc {
+  font-size: 0.94rem;
+  color: #303030;
+  line-height: 1.6;
+  margin-bottom: 20px;
+}
+
+.voy-detail-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 16px;
+  border-top: 1px solid #e5e2dc;
+}
+
+.voy-detail-price-label {
+  display: block;
+  font-size: 0.78rem;
+  color: #6b7280;
+}
+
+.voy-detail-price {
+  font-size: 1.35rem;
+  color: #141414;
+}

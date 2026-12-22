@@ -7,6 +7,11 @@ import AuthModal from './pages/components/common/AuthModal';
 import ProtectedRoute from './pages/components/common/ProtectedRoute';
 import HomePage from './pages/index';
 import TripResults from './pages/TripResults';
+import Destinations from './pages/Destinations';
+import TourPackages from './pages/TourPackages';
+import Hotels from './pages/Hotels';
+import LocalGuides from './pages/LocalGuides';
+import Offers from './pages/Offers';
 import MyBookings from './pages/user/bookings/MyBookings';
 import BookingDetails from './pages/user/bookings/BookingDetails';
 import './App.css';
@@ -30,37 +35,13 @@ function App() {
             <Routes>
               <Route path="/" element={<HomePage />} />
               <Route path="/trip-results" element={<TripResults pageTitle="Trip search results" />} />
-              <Route path="/tour-packages" element={<TripResults pageTitle="Tour Packages" />} />
-              <Route path="/tour-packages/:slug" element={<TripResults pageTitle="Package Details" />} />
-              <Route path="/destinations" element={<TripResults pageTitle="Explore Destinations" />} />
-              <Route path="/destinations/:slug" element={<TripResults pageTitle="Destination Escapes" />} />
-              <Route
-                path="/hotels"
-                element={
-                  <InfoPage
-                    title="Verified Hotels"
-                    subtitle="Handpicked boutique resorts, heritage havelis, and luxury stays across India and beyond."
-                  />
-                }
-              />
-              <Route
-                path="/local-guides"
-                element={
-                  <InfoPage
-                    title="Local Guides"
-                    subtitle="Connect with verified regional storytellers, mountain leaders, and cultural experts."
-                  />
-                }
-              />
-              <Route
-                path="/offers"
-                element={
-                  <InfoPage
-                    title="Active Travel Offers"
-                    subtitle="Use code VOYANTRA10 to save 10% (up to ₹5,000) on eligible verified escapes."
-                  />
-                }
-              />
+              <Route path="/tour-packages" element={<TourPackages />} />
+              <Route path="/tour-packages/:slug" element={<TourPackages />} />
+              <Route path="/destinations" element={<Destinations />} />
+              <Route path="/destinations/:slug" element={<Destinations />} />
+              <Route path="/hotels" element={<Hotels />} />
+              <Route path="/local-guides" element={<LocalGuides />} />
+              <Route path="/offers" element={<Offers />} />
               <Route
                 path="/my-bookings"
                 element={

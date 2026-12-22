@@ -1,0 +1,25 @@
+.voy-guide-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.voy-guide-verified-icon {
+  color: #004c4c;
+  flex-shrink: 0;
+}
+
+.voy-guide-langs {
+  font-size: 0.84rem;
+  color: #6b7280;
+  margin-bottom: 14px;
+}
+
+.voy-guide-specialty-chip {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #004c4c;
+  background: #f1f7f6;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
