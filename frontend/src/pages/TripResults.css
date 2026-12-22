@@ -498,6 +498,46 @@
   background: #00383a;
 }
 
+/* Pagination Bar */
+.voy-pagination-bar {
+  margin-top: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.voy-page-btn {
+  min-width: 38px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid #d9d6ce;
+  background: #ffffff;
+  color: #191713;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.voy-page-btn:hover:not(:disabled) {
+  border-color: #00484b;
+  color: #00484b;
+}
+
+.voy-page-btn.is-active {
+  background: #00484b;
+  border-color: #00484b;
+  color: #ffffff;
+}
+
+.voy-page-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* Modals (Edit Search, Filter Drawer, Package Details) */
 .voy-results-modal-backdrop {
   position: fixed;

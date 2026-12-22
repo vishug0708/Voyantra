@@ -100,6 +100,14 @@ const DEFAULT_DESTINATIONS = [
   { id: 5, name: 'Maldives', slug: 'maldives' },
 ];
 
+const EXTRA_DESTINATION_SUGGESTIONS = [
+  { id: 'sug-singapore', name: 'Singapore', country: 'Singapore' },
+  { id: 'sug-dubai', name: 'Dubai', country: 'UAE' },
+  { id: 'sug-abu-dhabi', name: 'Abu Dhabi', country: 'UAE' },
+  { id: 'sug-fujairah', name: 'Fujairah', country: 'UAE' },
+  { id: 'sug-goa', name: 'Goa', country: 'India' },
+];
+
 const toIsoDate = (date) => {
   if (!date) return '';
   const y = date.getFullYear();
@@ -170,9 +178,32 @@ const HomePage = () => {
           signal: controller.signal,
         })
         .then((res) => {
-          setSuggestions(res.data?.data || []);
+          const apiList = res.data?.data || [];
+          const q = destinationInput.trim().toLowerCase();
+          const seen = new Set(apiList.map((d) => String(d.name || '').toLowerCase()));
+          const merged = [
+            ...apiList,
+            ...EXTRA_DESTINATION_SUGGESTIONS.filter(
+              (item) =>
+                !seen.has(item.name.toLowerCase()) &&
+                (!q ||
+                  item.name.toLowerCase().includes(q) ||
+                  item.country.toLowerCase().includes(q))
+            ),
+          ];
+          setSuggestions(merged);
         })
-        .catch(() => {});
+        .catch(() => {
+          const q = destinationInput.trim().toLowerCase();
+          setSuggestions(
+            EXTRA_DESTINATION_SUGGESTIONS.filter(
+              (item) =>
+                !q ||
+                item.name.toLowerCase().includes(q) ||
+                item.country.toLowerCase().includes(q)
+            )
+          );
+        });
     }, 200);
 
     return () => {

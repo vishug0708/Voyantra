@@ -19,6 +19,7 @@ import { GOA_IMAGE_BY_SLUG, GOA_REFERENCE_PACKAGES } from '../data/goaTripsFixtu
 import { DUBAI_IMAGE_BY_SLUG, DUBAI_REFERENCE_PACKAGES } from '../data/dubaiTripsFixture';
 import { ABU_DHABI_IMAGE_BY_SLUG, ABU_DHABI_REFERENCE_PACKAGES } from '../data/abuDhabiTripsFixture';
 import { FUJAIRAH_IMAGE_BY_SLUG, FUJAIRAH_REFERENCE_PACKAGES } from '../data/fujairahTripsFixture';
+import { SINGAPORE_IMAGE_BY_SLUG, SINGAPORE_REFERENCE_PACKAGES } from '../data/singaporeTripsFixture';
 import { cardImage } from '../voyantraCardImages.js';
 import { assetUrl, HERO_IMAGES } from '../data/catalogData';
 import Loader from './components/common/Loader';
@@ -120,6 +121,36 @@ const DESTINATION_FILTER_CONFIG = {
     ],
     showCustomerRating: false,
   },
+  singapore: {
+    minPrice: 39999,
+    maxPrice: 250000,
+    step: 1,
+    durations: ['1–2 Nights', '3–4 Nights', '5–6 Nights', '7+ Nights'],
+    starRatings: ['3 Star', '4 Star', '5 Star', 'Luxury Resort', 'Ultra Luxury'],
+    stayTransfers: [
+      'Flights Included',
+      'Luxury Hotel',
+      'Airport Transfers',
+      'Private Cab',
+      'MRT Pass',
+    ],
+    attractions: [
+      'Marina Bay Sands',
+      'Universal Studios',
+      'Gardens by the Bay',
+      'Sentosa Island',
+      'Night Safari',
+      'Jewel Changi',
+    ],
+    themes: [
+      'Family & Kids',
+      'Luxury Escape',
+      'Honeymoon',
+      'Adventure',
+      'Shopping & Nightlife',
+    ],
+    showCustomerRating: false,
+  },
   default: {
     minPrice: 10000,
     maxPrice: 80000,
@@ -144,6 +175,7 @@ const getConfigForDestination = (destination) => {
   if (key === 'dubai') return DESTINATION_FILTER_CONFIG.dubai;
   if (key === 'abu dhabi') return DESTINATION_FILTER_CONFIG.abudhabi;
   if (key === 'fujairah') return DESTINATION_FILTER_CONFIG.fujairah;
+  if (key === 'singapore') return DESTINATION_FILTER_CONFIG.singapore;
   return DESTINATION_FILTER_CONFIG.default;
 };
 
@@ -165,7 +197,7 @@ const formatDisplayDate = (isoDate) => {
   return dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 };
 
-const getResultsSubtitle = (destination, style) => {
+const getResultsSubtitle = (destination, style, currentPage = 1) => {
   const destKey = String(destination || '').trim().toLowerCase();
   if (destKey === 'dubai') {
     return 'Showing curated packages across Dubai, Abu Dhabi & UAE desert getaways';
@@ -175,6 +207,11 @@ const getResultsSubtitle = (destination, style) => {
   }
   if (destKey === 'fujairah') {
     return 'Showing curated packages across Fujairah beaches, Hajar Mountains & historic forts';
+  }
+  if (destKey === 'singapore') {
+    return currentPage >= 2
+      ? 'Showing more curated packages across Singapore, Batam, Pulau Ubin & luxury cruises'
+      : 'Showing curated packages across Marina Bay, Sentosa Island, Universal Studios & city escapes';
   }
   const s = String(style || 'Any style').trim().toLowerCase();
   if (s === 'honeymoon') {
@@ -193,6 +230,7 @@ const mapApiPackage = (pkg, index) => {
   const joined = inclusions.join(' ').toLowerCase();
 
   const fallbackImg =
+    SINGAPORE_IMAGE_BY_SLUG[slug] ||
     FUJAIRAH_IMAGE_BY_SLUG[slug] ||
     ABU_DHABI_IMAGE_BY_SLUG[slug] ||
     DUBAI_IMAGE_BY_SLUG[slug] ||
@@ -428,6 +466,7 @@ const TripResults = () => {
   const infants = Math.max(0, Number(searchParams.get('infants') || 0));
   const style = searchParams.get('style') || searchParams.get('tripStyle') || 'Any style';
   const demoMode = searchParams.get('demo') === '1';
+  const currentPageParam = Math.max(1, Number(searchParams.get('page') || 1));
 
   const filterConfig = useMemo(() => getConfigForDestination(destination), [destination]);
 
@@ -483,6 +522,11 @@ const TripResults = () => {
             setUsingSampleFixture(true);
             return;
           }
+          if (destKey === 'singapore') {
+            setPackages(SINGAPORE_REFERENCE_PACKAGES);
+            setUsingSampleFixture(true);
+            return;
+          }
           if (destKey === 'goa') {
             setPackages(GOA_REFERENCE_PACKAGES);
             setUsingSampleFixture(true);
@@ -506,6 +550,9 @@ const TripResults = () => {
           setUsingSampleFixture(true);
         } else if (destKey === 'fujairah') {
           setPackages(FUJAIRAH_REFERENCE_PACKAGES);
+          setUsingSampleFixture(true);
+        } else if (destKey === 'singapore') {
+          setPackages(SINGAPORE_REFERENCE_PACKAGES);
           setUsingSampleFixture(true);
         } else if (destKey === 'goa') {
           setPackages(GOA_REFERENCE_PACKAGES);
@@ -653,17 +700,57 @@ const TripResults = () => {
   const isDubai = destLower === 'dubai';
   const isAbuDhabi = destLower === 'abu dhabi';
   const isFujairah = destLower === 'fujairah';
+  const isSingapore = destLower === 'singapore';
   const locationLabel = isDubai
     ? 'Dubai, UAE'
     : isAbuDhabi
       ? 'Abu Dhabi, UAE'
       : isFujairah
         ? 'Fujairah, UAE'
-        : destLower === 'goa'
-          ? 'Goa, India'
-          : destination;
+        : isSingapore
+          ? 'Singapore'
+          : destLower === 'goa'
+            ? 'Goa, India'
+            : destination;
   const isInternational =
-    isDubai || isAbuDhabi || isFujairah || packages.some((p) => p.region === 'international');
+    isDubai || isAbuDhabi || isFujairah || isSingapore || packages.some((p) => p.region === 'international');
+
+  const PAGE_SIZE = 12;
+  const totalPages = Math.max(1, Math.ceil(filteredAndSorted.length / PAGE_SIZE));
+  const safePage = Math.min(currentPageParam, totalPages);
+  const paginatedPackages = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredAndSorted.slice(start, start + PAGE_SIZE);
+  }, [filteredAndSorted, safePage]);
+
+  const setPageInUrl = (nextPage) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextPage <= 1) {
+      next.delete('page');
+    } else {
+      next.set('page', String(nextPage));
+    }
+    setSearchParams(next);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleFiltersChange = (updater) => {
+    setFilters(updater);
+    if (currentPageParam !== 1) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('page');
+      setSearchParams(next, { replace: true });
+    }
+  };
+
+  const handleSortChange = (nextSort) => {
+    setSortBy(nextSort);
+    if (currentPageParam !== 1) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('page');
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   const sortOptions = useMemo(
     () => [
@@ -752,7 +839,9 @@ const TripResults = () => {
             {destination} Tour Packages ({filteredAndSorted.length}{' '}
             {filteredAndSorted.length === 1 ? 'Package' : 'Packages'} Found)
           </h1>
-          <p className="voy-results-subtitle">{getResultsSubtitle(destination, style)}</p>
+          <p className="voy-results-subtitle">
+            {getResultsSubtitle(destination, style, safePage)}
+          </p>
         </header>
 
         {usingSampleFixture && !error && (
@@ -767,8 +856,8 @@ const TripResults = () => {
             <FilterSidebarContent
               config={filterConfig}
               filters={filters}
-              setFilters={setFilters}
-              onClearAll={() => setFilters(createInitialFilters(filterConfig))}
+              setFilters={handleFiltersChange}
+              onClearAll={() => handleFiltersChange(createInitialFilters(filterConfig))}
             />
           </aside>
 
@@ -783,7 +872,7 @@ const TripResults = () => {
                       key={opt.key}
                       type="button"
                       className={`voy-sort-btn ${sortBy === opt.key ? 'is-active' : ''}`}
-                      onClick={() => setSortBy(opt.key)}
+                      onClick={() => handleSortChange(opt.key)}
                     >
                       {opt.label}
                     </button>
@@ -831,8 +920,9 @@ const TripResults = () => {
                 </button>
               </div>
             ) : (
-              <div className="voy-results-grid">
-                {filteredAndSorted.map((pkg) => (
+              <>
+                <div className="voy-results-grid">
+                  {paginatedPackages.map((pkg) => (
                   <article key={pkg.id} className="voy-result-card">
                     <div className="voy-result-card-media">
                       <img
@@ -884,8 +974,41 @@ const TripResults = () => {
                       </div>
                     </div>
                   </article>
-                ))}
-              </div>
+                  ))}
+                </div>
+
+                {totalPages > 1 && (
+                  <nav className="voy-pagination-bar" aria-label="Results pagination">
+                    <button
+                      type="button"
+                      className="voy-page-btn"
+                      disabled={safePage <= 1}
+                      onClick={() => setPageInUrl(safePage - 1)}
+                    >
+                      Previous
+                    </button>
+                    {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
+                      <button
+                        key={pageNum}
+                        type="button"
+                        className={`voy-page-btn ${safePage === pageNum ? 'is-active' : ''}`}
+                        aria-current={safePage === pageNum ? 'page' : undefined}
+                        onClick={() => setPageInUrl(pageNum)}
+                      >
+                        {pageNum}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className="voy-page-btn"
+                      disabled={safePage >= totalPages}
+                      onClick={() => setPageInUrl(safePage + 1)}
+                    >
+                      Next
+                    </button>
+                  </nav>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -1130,22 +1253,24 @@ const TripResults = () => {
                 </strong>{' '}
                 <span style={{ fontSize: '0.82rem', color: '#6b665e' }}>/ person</span>
               </div>
-              <button
-                type="button"
-                className="btn-teal"
-                onClick={() => {
-                  if (!isAuthenticated) {
-                    setSelectedPackage(null);
-                    openLoginModal('login');
-                  } else {
-                    toast.success(
-                      `Verified request for ${selectedPackage.title} (${formatDisplayDate(travelDate)}).`
-                    );
-                  }
-                }}
-              >
-                Proceed to book
-              </button>
+            <button
+              type="button"
+              className="btn-teal"
+              disabled={selectedPackage.isSample}
+              onClick={() => {
+                if (selectedPackage.isSample) return;
+                if (!isAuthenticated) {
+                  setSelectedPackage(null);
+                  openLoginModal('login');
+                } else {
+                  toast.success(
+                    `Verified request for ${selectedPackage.title} (${formatDisplayDate(travelDate)}).`
+                  );
+                }
+              }}
+            >
+              {selectedPackage.isSample ? 'Preview fixture (verification required)' : 'Proceed to book'}
+            </button>
             </div>
           </div>
         </div>
