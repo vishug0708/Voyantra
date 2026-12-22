@@ -17,6 +17,7 @@ import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { GOA_IMAGE_BY_SLUG, GOA_REFERENCE_PACKAGES } from '../data/goaTripsFixture';
 import { DUBAI_IMAGE_BY_SLUG, DUBAI_REFERENCE_PACKAGES } from '../data/dubaiTripsFixture';
+import { ABU_DHABI_IMAGE_BY_SLUG, ABU_DHABI_REFERENCE_PACKAGES } from '../data/abuDhabiTripsFixture';
 import { cardImage } from '../voyantraCardImages.js';
 import { assetUrl, HERO_IMAGES } from '../data/catalogData';
 import Loader from './components/common/Loader';
@@ -65,6 +66,29 @@ const DESTINATION_FILTER_CONFIG = {
     themes: ['Family & Kids', 'Luxury Escape', 'Shopping Festival', 'Honeymoon', 'Adventure'],
     showCustomerRating: false,
   },
+  abudhabi: {
+    minPrice: 35000,
+    maxPrice: 250000,
+    step: 1000,
+    starRatings: ['3 Star', '4 Star', '5 Star', 'Luxury Resort', 'Ultra Luxury'],
+    stayTransfers: [
+      'Flights Included',
+      'Luxury Hotel',
+      'Airport Transfers',
+      'Private Cab',
+      'Desert Safari Cab',
+    ],
+    attractions: [
+      'Sheikh Zayed Mosque',
+      'Ferrari World',
+      'Yas Waterworld',
+      'Louvre Abu Dhabi',
+      'Warner Bros World',
+      'Desert Safari',
+    ],
+    themes: ['Family & Kids', 'Luxury Escape', 'Cultural & Heritage', 'Honeymoon', 'Adventure'],
+    showCustomerRating: false,
+  },
   default: {
     minPrice: 10000,
     maxPrice: 80000,
@@ -84,10 +108,12 @@ const CUSTOMER_RATING_OPTIONS = [
   { label: '4.8+', min: 4.8 },
 ];
 
-const getConfigForDestination = (destination) =>
-  String(destination || '').trim().toLowerCase() === 'dubai'
-    ? DESTINATION_FILTER_CONFIG.dubai
-    : DESTINATION_FILTER_CONFIG.default;
+const getConfigForDestination = (destination) => {
+  const key = String(destination || '').trim().toLowerCase();
+  if (key === 'dubai') return DESTINATION_FILTER_CONFIG.dubai;
+  if (key === 'abu dhabi') return DESTINATION_FILTER_CONFIG.abudhabi;
+  return DESTINATION_FILTER_CONFIG.default;
+};
 
 const createInitialFilters = (config) => ({
   minPrice: config.minPrice,
@@ -108,8 +134,12 @@ const formatDisplayDate = (isoDate) => {
 };
 
 const getResultsSubtitle = (destination, style) => {
-  if (String(destination || '').trim().toLowerCase() === 'dubai') {
+  const destKey = String(destination || '').trim().toLowerCase();
+  if (destKey === 'dubai') {
     return 'Showing curated packages across Dubai, Abu Dhabi & UAE desert getaways';
+  }
+  if (destKey === 'abu dhabi') {
+    return 'Showing curated packages across Abu Dhabi, Yas Island & desert getaways';
   }
   const s = String(style || 'Any style').trim().toLowerCase();
   if (s === 'honeymoon') {
@@ -128,6 +158,7 @@ const mapApiPackage = (pkg, index) => {
   const joined = inclusions.join(' ').toLowerCase();
 
   const fallbackImg =
+    ABU_DHABI_IMAGE_BY_SLUG[slug] ||
     DUBAI_IMAGE_BY_SLUG[slug] ||
     GOA_IMAGE_BY_SLUG[slug] ||
     cardImage(
@@ -406,6 +437,11 @@ const TripResults = () => {
             setUsingSampleFixture(true);
             return;
           }
+          if (destKey === 'abu dhabi') {
+            setPackages(ABU_DHABI_REFERENCE_PACKAGES);
+            setUsingSampleFixture(true);
+            return;
+          }
           if (destKey === 'goa') {
             setPackages(GOA_REFERENCE_PACKAGES);
             setUsingSampleFixture(true);
@@ -423,6 +459,9 @@ const TripResults = () => {
           setUsingSampleFixture(false);
         } else if (destKey === 'dubai') {
           setPackages(DUBAI_REFERENCE_PACKAGES);
+          setUsingSampleFixture(true);
+        } else if (destKey === 'abu dhabi') {
+          setPackages(ABU_DHABI_REFERENCE_PACKAGES);
           setUsingSampleFixture(true);
         } else if (destKey === 'goa') {
           setPackages(GOA_REFERENCE_PACKAGES);
@@ -567,8 +606,15 @@ const TripResults = () => {
   const totalTravellers = adults + children + infants;
   const destLower = destination.trim().toLowerCase();
   const isDubai = destLower === 'dubai';
-  const locationLabel = isDubai ? 'Dubai, UAE' : destLower === 'goa' ? 'Goa, India' : destination;
-  const isInternational = isDubai || packages.some((p) => p.region === 'international');
+  const isAbuDhabi = destLower === 'abu dhabi';
+  const locationLabel = isDubai
+    ? 'Dubai, UAE'
+    : isAbuDhabi
+      ? 'Abu Dhabi, UAE'
+      : destLower === 'goa'
+        ? 'Goa, India'
+        : destination;
+  const isInternational = isDubai || isAbuDhabi || packages.some((p) => p.region === 'international');
 
   const sortOptions = useMemo(
     () => [
@@ -745,6 +791,7 @@ const TripResults = () => {
                         alt={pkg.title}
                         loading="lazy"
                         decoding="async"
+                        style={pkg.objectPosition ? { objectPosition: pkg.objectPosition } : undefined}
                         onError={(e) => {
                           if (e.currentTarget.dataset.fallbackApplied) return;
                           e.currentTarget.dataset.fallbackApplied = '1';
@@ -994,7 +1041,7 @@ const TripResults = () => {
               alt={selectedPackage.title}
               style={{
                 width: '100%',
-                aspectRatio: '2.83 / 1',
+                aspectRatio: '16 / 9',
                 objectFit: 'cover',
                 borderRadius: 10,
                 marginBottom: 14,
