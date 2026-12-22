@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import api, { setUnauthorizedHandler } from '../services/api';
+import { setUnauthorizedHandler } from '../services/api';
+import * as authApi from '../services/authService';
 
 const AuthContext = createContext(null);
 
@@ -43,8 +44,8 @@ export const AuthProvider = ({ children }) => {
       return () => controller.abort();
     }
 
-    api
-      .get('/auth/me', { signal: controller.signal })
+    authApi
+      .getCurrentUser({ signal: controller.signal })
       .then((res) => {
         if (res.data?.data?.user) {
           setUser(res.data.data.user);
@@ -84,13 +85,13 @@ export const AuthProvider = ({ children }) => {
   );
 
   const loginWithPassword = async ({ identifier, password, rememberMe }) => {
-    const res = await api.post('/auth/login', { identifier, password, rememberMe });
+    const res = await authApi.loginWithPassword({ identifier, password, rememberMe });
     persistAuth(res.data.data);
     return res.data.data.user;
   };
 
   const initiateRegistration = async (payload) => {
-    const res = await api.post('/auth/register', payload);
+    const res = await authApi.registerUser(payload);
     const data = res.data.data;
     setOtpContext({
       purpose: 'registration',
@@ -105,7 +106,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   const sendLoginOtp = async (email) => {
-    const res = await api.post('/auth/email-otp/send', { email });
+    const res = await authApi.sendEmailOtp({ email });
     const data = res.data.data;
     setOtpContext({
       purpose: 'login',
@@ -120,7 +121,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   const initiateForgotPassword = async (email) => {
-    const res = await api.post('/auth/forgot-password', { email });
+    const res = await authApi.forgotPassword({ email });
     const data = res.data.data;
     setOtpContext({
       purpose: 'forgot_password',
@@ -142,20 +143,20 @@ export const AuthProvider = ({ children }) => {
     const { purpose, challengeId, email } = otpContext;
 
     if (purpose === 'registration') {
-      const res = await api.post('/auth/register/verify-email', { challengeId, email, otp });
+      const res = await authApi.verifyRegistrationEmail({ challengeId, email, otp });
       persistAuth(res.data.data, 'Account created & verified! Welcome to VOYANTRA.');
       return res.data.data;
     }
 
     if (purpose === 'forgot_password') {
-      const res = await api.post('/auth/forgot-password/verify-otp', { challengeId, email, otp });
+      const res = await authApi.verifyForgotPasswordOtp({ challengeId, email, otp });
       setResetToken(res.data.data.resetToken);
       setAuthModalView('reset-password');
       toast.success('Email verified. Please set your new password.');
       return res.data.data;
     }
 
-    const res = await api.post('/auth/email-otp/verify', { challengeId, email, otp });
+    const res = await authApi.verifyEmailOtp({ challengeId, email, otp });
     persistAuth(res.data.data);
     return res.data.data;
   };
@@ -164,7 +165,7 @@ export const AuthProvider = ({ children }) => {
     if (!otpContext?.email || !otpContext?.purpose) {
       throw new Error('No active verification request.');
     }
-    const res = await api.post('/auth/email-otp/resend', {
+    const res = await authApi.resendEmailOtp({
       email: otpContext.email,
       purpose: otpContext.purpose,
     });
@@ -179,7 +180,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   const completePasswordReset = async ({ newPassword, confirmPassword }) => {
-    const res = await api.post('/auth/reset-password', {
+    const res = await authApi.resetPassword({
       resetToken,
       newPassword,
       confirmPassword,
@@ -192,7 +193,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   const handleGoogleCredential = async (idToken) => {
-    const res = await api.post('/auth/google', { idToken });
+    const res = await authApi.googleLogin({ idToken });
     const data = res.data.data;
     if (data.needsProfileCompletion) {
       setGooglePendingData({
@@ -211,7 +212,7 @@ export const AuthProvider = ({ children }) => {
     if (!googlePendingData?.idToken) {
       throw new Error('Google sign-in session expired.');
     }
-    const res = await api.post('/auth/google/complete-profile', {
+    const res = await authApi.completeGoogleProfile({
       idToken: googlePendingData.idToken,
       username,
       countryCode,
@@ -224,7 +225,7 @@ export const AuthProvider = ({ children }) => {
 
   const logout = async () => {
     try {
-      await api.post('/auth/logout');
+      await authApi.logoutUser();
     } catch {
       // Clear local session regardless of network response
     } finally {
