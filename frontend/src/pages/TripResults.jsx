@@ -21,6 +21,7 @@ import { ABU_DHABI_IMAGE_BY_SLUG, ABU_DHABI_REFERENCE_PACKAGES } from '../data/a
 import { FUJAIRAH_IMAGE_BY_SLUG, FUJAIRAH_REFERENCE_PACKAGES } from '../data/fujairahTripsFixture';
 import { SINGAPORE_IMAGE_BY_SLUG, SINGAPORE_REFERENCE_PACKAGES } from '../data/singaporeTripsFixture';
 import { QATAR_IMAGE_BY_SLUG, QATAR_REFERENCE_PACKAGES } from '../data/qatarTripsFixture';
+import { THAILAND_IMAGE_BY_SLUG, THAILAND_REFERENCE_PACKAGES } from '../data/thailandTripsFixture';
 import { cardImage } from '../voyantraCardImages.js';
 import { assetUrl, HERO_IMAGES } from '../data/catalogData';
 import Loader from './components/common/Loader';
@@ -182,6 +183,36 @@ const DESTINATION_FILTER_CONFIG = {
     ],
     showCustomerRating: false,
   },
+  thailand: {
+    minPrice: 25000,
+    maxPrice: 200000,
+    step: 1000,
+    durations: ['3–4 Nights', '5–6 Nights', '7+ Nights'],
+    starRatings: ['3 Star', '4 Star', '5 Star', 'Luxury Resort', 'Ultra Luxury'],
+    stayTransfers: [
+      'Flights Included',
+      'Luxury Hotel',
+      'Airport Transfers',
+      'Private Cab',
+      'Island Ferry',
+    ],
+    attractions: [
+      'Phi Phi Islands',
+      'Grand Palace',
+      'Coral Island',
+      'Railay Beach',
+      'Floating Market',
+      'Tiger Kingdom',
+    ],
+    themes: [
+      'Family & Kids',
+      'Luxury Escape',
+      'Honeymoon',
+      'Adventure',
+      'Nightlife & Shopping',
+    ],
+    showCustomerRating: false,
+  },
   default: {
     minPrice: 10000,
     maxPrice: 80000,
@@ -212,6 +243,7 @@ const getConfigForDestination = (destination) => {
   if (key === 'abu dhabi') return DESTINATION_FILTER_CONFIG.abudhabi;
   if (key === 'fujairah') return DESTINATION_FILTER_CONFIG.fujairah;
   if (key === 'singapore') return DESTINATION_FILTER_CONFIG.singapore;
+  if (key === 'thailand') return DESTINATION_FILTER_CONFIG.thailand;
   if (isQatarDestination(key)) return DESTINATION_FILTER_CONFIG.qatar;
   return DESTINATION_FILTER_CONFIG.default;
 };
@@ -248,6 +280,11 @@ const getResultsSubtitle = (destination, style, currentPage = 1) => {
   if (isQatarDestination(destKey)) {
     return 'Showing curated packages across Doha, Lusail, desert dunes & cultural escapes';
   }
+  if (destKey === 'thailand') {
+    return currentPage >= 2
+      ? 'Showing more curated packages across Hua Hin, Koh Tao, Ayutthaya, Pai & luxury retreats'
+      : 'Showing curated packages across Bangkok, Phuket, Krabi, Pattaya & island escapes';
+  }
   if (destKey === 'singapore') {
     return currentPage >= 2
       ? 'Showing more curated packages across Singapore, Batam, Pulau Ubin & luxury cruises'
@@ -270,6 +307,7 @@ const mapApiPackage = (pkg, index) => {
   const joined = inclusions.join(' ').toLowerCase();
 
   const fallbackImg =
+    THAILAND_IMAGE_BY_SLUG[slug] ||
     QATAR_IMAGE_BY_SLUG[slug] ||
     SINGAPORE_IMAGE_BY_SLUG[slug] ||
     FUJAIRAH_IMAGE_BY_SLUG[slug] ||
@@ -573,6 +611,11 @@ const TripResults = () => {
             setUsingSampleFixture(true);
             return;
           }
+          if (destKey === 'thailand') {
+            setPackages(THAILAND_REFERENCE_PACKAGES);
+            setUsingSampleFixture(true);
+            return;
+          }
           if (destKey === 'goa') {
             setPackages(GOA_REFERENCE_PACKAGES);
             setUsingSampleFixture(true);
@@ -599,6 +642,9 @@ const TripResults = () => {
           setUsingSampleFixture(true);
         } else if (destKey === 'singapore') {
           setPackages(SINGAPORE_REFERENCE_PACKAGES);
+          setUsingSampleFixture(true);
+        } else if (destKey === 'thailand') {
+          setPackages(THAILAND_REFERENCE_PACKAGES);
           setUsingSampleFixture(true);
         } else if (isQatarDestination(destKey)) {
           setPackages(QATAR_REFERENCE_PACKAGES);
@@ -750,6 +796,7 @@ const TripResults = () => {
   const isAbuDhabi = destLower === 'abu dhabi';
   const isFujairah = destLower === 'fujairah';
   const isSingapore = destLower === 'singapore';
+  const isThailand = destLower === 'thailand';
   const isQatar = isQatarDestination(destLower);
   const displayDestination = isQatar ? 'Qatar' : destination;
   const locationLabel = isDubai
@@ -760,13 +807,15 @@ const TripResults = () => {
         ? 'Fujairah, UAE'
         : isSingapore
           ? 'Singapore'
-          : isQatar
-            ? 'Doha, Qatar'
-            : destLower === 'goa'
-              ? 'Goa, India'
-              : destination;
+          : isThailand
+            ? 'Thailand'
+            : isQatar
+              ? 'Doha, Qatar'
+              : destLower === 'goa'
+                ? 'Goa, India'
+                : destination;
   const isInternational =
-    isDubai || isAbuDhabi || isFujairah || isSingapore || isQatar || packages.some((p) => p.region === 'international');
+    isDubai || isAbuDhabi || isFujairah || isSingapore || isThailand || isQatar || packages.some((p) => p.region === 'international');
 
   const PAGE_SIZE = 12;
   const totalPages = Math.max(1, Math.ceil(filteredAndSorted.length / PAGE_SIZE));
