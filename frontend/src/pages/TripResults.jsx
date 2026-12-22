@@ -20,6 +20,7 @@ import { DUBAI_IMAGE_BY_SLUG, DUBAI_REFERENCE_PACKAGES } from '../data/dubaiTrip
 import { ABU_DHABI_IMAGE_BY_SLUG, ABU_DHABI_REFERENCE_PACKAGES } from '../data/abuDhabiTripsFixture';
 import { FUJAIRAH_IMAGE_BY_SLUG, FUJAIRAH_REFERENCE_PACKAGES } from '../data/fujairahTripsFixture';
 import { SINGAPORE_IMAGE_BY_SLUG, SINGAPORE_REFERENCE_PACKAGES } from '../data/singaporeTripsFixture';
+import { QATAR_IMAGE_BY_SLUG, QATAR_REFERENCE_PACKAGES } from '../data/qatarTripsFixture';
 import { cardImage } from '../voyantraCardImages.js';
 import { assetUrl, HERO_IMAGES } from '../data/catalogData';
 import Loader from './components/common/Loader';
@@ -151,6 +152,36 @@ const DESTINATION_FILTER_CONFIG = {
     ],
     showCustomerRating: false,
   },
+  qatar: {
+    minPrice: 35000,
+    maxPrice: 250000,
+    step: 1000,
+    durations: ['3–4 Nights', '5–6 Nights', '7+ Nights'],
+    starRatings: ['3 Star', '4 Star', '5 Star', 'Luxury Resort', 'Ultra Luxury'],
+    stayTransfers: [
+      'Flights Included',
+      'Luxury Hotel',
+      'Airport Transfers',
+      'Private Cab',
+      'Desert Safari Cab',
+    ],
+    attractions: [
+      'Museum of Islamic Art',
+      'Souq Waqif',
+      'The Pearl-Qatar',
+      'Katara Cultural Village',
+      'Inland Sea Khor Al Adaid',
+      'Lusail City',
+    ],
+    themes: [
+      'Family & Kids',
+      'Luxury Escape',
+      'Cultural & Heritage',
+      'Honeymoon',
+      'Adventure',
+    ],
+    showCustomerRating: false,
+  },
   default: {
     minPrice: 10000,
     maxPrice: 80000,
@@ -170,12 +201,18 @@ const CUSTOMER_RATING_OPTIONS = [
   { label: '4.8+', min: 4.8 },
 ];
 
+const isQatarDestination = (destination) => {
+  const key = String(destination || '').trim().toLowerCase();
+  return key === 'qatar' || key === 'doha' || key === 'doha, qatar';
+};
+
 const getConfigForDestination = (destination) => {
   const key = String(destination || '').trim().toLowerCase();
   if (key === 'dubai') return DESTINATION_FILTER_CONFIG.dubai;
   if (key === 'abu dhabi') return DESTINATION_FILTER_CONFIG.abudhabi;
   if (key === 'fujairah') return DESTINATION_FILTER_CONFIG.fujairah;
   if (key === 'singapore') return DESTINATION_FILTER_CONFIG.singapore;
+  if (isQatarDestination(key)) return DESTINATION_FILTER_CONFIG.qatar;
   return DESTINATION_FILTER_CONFIG.default;
 };
 
@@ -208,6 +245,9 @@ const getResultsSubtitle = (destination, style, currentPage = 1) => {
   if (destKey === 'fujairah') {
     return 'Showing curated packages across Fujairah beaches, Hajar Mountains & historic forts';
   }
+  if (isQatarDestination(destKey)) {
+    return 'Showing curated packages across Doha, Lusail, desert dunes & cultural escapes';
+  }
   if (destKey === 'singapore') {
     return currentPage >= 2
       ? 'Showing more curated packages across Singapore, Batam, Pulau Ubin & luxury cruises'
@@ -230,6 +270,7 @@ const mapApiPackage = (pkg, index) => {
   const joined = inclusions.join(' ').toLowerCase();
 
   const fallbackImg =
+    QATAR_IMAGE_BY_SLUG[slug] ||
     SINGAPORE_IMAGE_BY_SLUG[slug] ||
     FUJAIRAH_IMAGE_BY_SLUG[slug] ||
     ABU_DHABI_IMAGE_BY_SLUG[slug] ||
@@ -527,6 +568,11 @@ const TripResults = () => {
             setUsingSampleFixture(true);
             return;
           }
+          if (isQatarDestination(destKey)) {
+            setPackages(QATAR_REFERENCE_PACKAGES);
+            setUsingSampleFixture(true);
+            return;
+          }
           if (destKey === 'goa') {
             setPackages(GOA_REFERENCE_PACKAGES);
             setUsingSampleFixture(true);
@@ -553,6 +599,9 @@ const TripResults = () => {
           setUsingSampleFixture(true);
         } else if (destKey === 'singapore') {
           setPackages(SINGAPORE_REFERENCE_PACKAGES);
+          setUsingSampleFixture(true);
+        } else if (isQatarDestination(destKey)) {
+          setPackages(QATAR_REFERENCE_PACKAGES);
           setUsingSampleFixture(true);
         } else if (destKey === 'goa') {
           setPackages(GOA_REFERENCE_PACKAGES);
@@ -701,6 +750,8 @@ const TripResults = () => {
   const isAbuDhabi = destLower === 'abu dhabi';
   const isFujairah = destLower === 'fujairah';
   const isSingapore = destLower === 'singapore';
+  const isQatar = isQatarDestination(destLower);
+  const displayDestination = isQatar ? 'Qatar' : destination;
   const locationLabel = isDubai
     ? 'Dubai, UAE'
     : isAbuDhabi
@@ -709,11 +760,13 @@ const TripResults = () => {
         ? 'Fujairah, UAE'
         : isSingapore
           ? 'Singapore'
-          : destLower === 'goa'
-            ? 'Goa, India'
-            : destination;
+          : isQatar
+            ? 'Doha, Qatar'
+            : destLower === 'goa'
+              ? 'Goa, India'
+              : destination;
   const isInternational =
-    isDubai || isAbuDhabi || isFujairah || isSingapore || packages.some((p) => p.region === 'international');
+    isDubai || isAbuDhabi || isFujairah || isSingapore || isQatar || packages.some((p) => p.region === 'international');
 
   const PAGE_SIZE = 12;
   const totalPages = Math.max(1, Math.ceil(filteredAndSorted.length / PAGE_SIZE));
@@ -832,11 +885,11 @@ const TripResults = () => {
               </>
             )}
             <span aria-hidden="true">›</span>
-            <span aria-current="page">{destination} Tour Packages</span>
+            <span aria-current="page">{displayDestination} Tour Packages</span>
           </nav>
 
           <h1 className="voy-results-title">
-            {destination} Tour Packages ({filteredAndSorted.length}{' '}
+            {displayDestination} Tour Packages ({filteredAndSorted.length}{' '}
             {filteredAndSorted.length === 1 ? 'Package' : 'Packages'} Found)
           </h1>
           <p className="voy-results-subtitle">

@@ -102,6 +102,7 @@ const DEFAULT_DESTINATIONS = [
 
 const EXTRA_DESTINATION_SUGGESTIONS = [
   { id: 'sug-singapore', name: 'Singapore', country: 'Singapore' },
+  { id: 'sug-qatar', name: 'Doha', country: 'Qatar' },
   { id: 'sug-dubai', name: 'Dubai', country: 'UAE' },
   { id: 'sug-abu-dhabi', name: 'Abu Dhabi', country: 'UAE' },
   { id: 'sug-fujairah', name: 'Fujairah', country: 'UAE' },
