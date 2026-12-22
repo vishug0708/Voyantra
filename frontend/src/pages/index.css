@@ -5,10 +5,10 @@
 /* HERO SECTION */
 .hero-section {
   position: relative;
-  min-height: 580px;
+  width: 100%;
   display: flex;
   align-items: center;
-  padding: 48px 0;
+  box-sizing: border-box;
   overflow: visible;
 }
 
@@ -24,7 +24,7 @@
 .hero-left {
   flex: 1;
   color: var(--white);
-  padding-bottom: 40px;
+  padding-bottom: 0;
   position: relative;
 }
 

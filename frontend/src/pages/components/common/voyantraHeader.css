@@ -127,10 +127,51 @@ header[data-voy-header='mobile-open'] .navbar-mobile-logout {
 /* Hero starts at viewport y=0 with internal clearance for fixed navbar */
 section[data-voy-hero] {
   position: relative;
+  width: 100%;
   margin-top: 0;
-  padding-top: 118px;
-  padding-bottom: 56px;
-  min-height: 620px;
+  box-sizing: border-box;
+  background-size: cover;
+  background-position: center center;
+  background-repeat: no-repeat;
+  padding-top: 102px;
+  padding-bottom: 48px;
+}
+
+@media (min-width: 1024px) {
+  section[data-voy-hero] {
+    width: 100%;
+    min-height: 100vh;
+    min-height: 100dvh;
+    height: auto;
+    max-height: none;
+    box-sizing: border-box;
+    background-size: cover;
+    background-position: center center;
+    background-repeat: no-repeat;
+    display: flex;
+    align-items: center;
+    padding-top: 96px;
+    padding-bottom: 40px;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 780px) {
+  section[data-voy-hero] {
+    padding-top: 86px;
+    padding-bottom: 24px;
+  }
+
+  section[data-voy-hero] .escape-search-card {
+    padding: 22px 24px;
+  }
+
+  section[data-voy-hero] .escape-card-header {
+    margin-bottom: 14px;
+  }
+
+  section[data-voy-hero] .escape-form {
+    gap: 11px;
+  }
 }
 
 .voy-top-shade {
