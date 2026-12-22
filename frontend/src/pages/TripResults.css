@@ -755,6 +755,20 @@
   gap: 10px;
 }
 
+/* Mobile-only elements hidden on desktop & tablet (> 730px) */
+.voy-mobile-sticky-header,
+.voy-mobile-duration-chip,
+.voy-mobile-location-line,
+.voy-mobile-highlights-grid,
+.voy-mobile-view-details-label,
+.voy-mobile-party-total {
+  display: none;
+}
+
+.voy-results-scroll-anchor {
+  scroll-margin-top: calc(var(--search-height) + 12px);
+}
+
 /* Mobile & Tablet Responsive */
 @media (max-width: 960px) {
   .voy-results-layout {
@@ -774,49 +788,294 @@
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 730px) {
   .voy-results-page {
     --pin: calc(var(--search-height) + 12px);
+    background: #f5f6f7;
   }
 
-  .voy-results-container {
-    padding: 0 16px;
-  }
-
-  .voy-floating-search-wrap {
-    top: 0;
-    margin-top: 12px;
-  }
-
-  .voy-floating-search-card {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-    padding: 10px 14px;
-  }
-
-  .voy-destination-hero {
-    margin-top: calc((var(--search-height) + 12px) * -1);
-    padding-top: calc(var(--search-height) + 12px + 24px);
-    padding-bottom: 36px;
-    min-height: 220px;
-  }
-
-  .voy-summary-items {
-    gap: 6px 12px;
-    font-size: 0.84rem;
-  }
-
-  .voy-summary-divider {
+  /* Hide desktop floating search card, duplicate filter button & desktop sort bar */
+  .voy-floating-search-wrap,
+  .voy-mobile-filter-btn-bar,
+  .voy-sort-bar {
     display: none;
   }
 
-  .voy-summary-actions-mobile {
-    justify-content: space-between;
+  /* Normal flow hero that scrolls away cleanly above sticky mobile header */
+  .voy-destination-hero {
+    margin-top: 0;
+    padding-top: 28px;
+    padding-bottom: 34px;
+    min-height: 200px;
+  }
+
+  /* Sticky opaque mobile header with both rows */
+  .voy-mobile-sticky-header {
+    display: block;
+    position: sticky;
+    top: 0;
+    z-index: 900;
+    background: #ffffff;
+    padding: calc(10px + env(safe-area-inset-top)) 0 10px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+    border-bottom: 1px solid #eceae4;
+  }
+
+  .voy-mobile-summary-pill {
+    margin: 0 16px;
+    background: #f3f4f6;
+    border: 1px solid #e5e7eb;
+    border-radius: 14px;
+    padding: 8px 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .voy-mobile-back-btn {
+    min-width: 40px;
+    min-height: 40px;
+    border-radius: 10px;
+    border: none;
+    background: transparent;
+    color: #191713;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .voy-mobile-summary-center {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .voy-mobile-route-text {
+    font-size: 0.94rem;
+    font-weight: 700;
+    color: #191713;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
+  .voy-mobile-meta-text {
+    font-size: 0.76rem;
+    color: #5c5a55;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  .voy-mobile-pill-divider {
+    width: 1px;
+    align-self: stretch;
+    background: #d6d9d8;
+    flex-shrink: 0;
+  }
+
+  .voy-mobile-edit-btn {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 4px 6px;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: #00484b;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  /* Swipeable chip rail (only horizontal overflow on mobile) */
+  .voy-mobile-chips-rail {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 10px 16px 2px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .voy-mobile-chips-rail::-webkit-scrollbar {
+    display: none;
+  }
+
+  .voy-mobile-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1px solid #d5d9d8;
+    background: #ffffff;
+    color: #1f2937;
+    font-size: 0.84rem;
+    font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+
+  .voy-mobile-chip.is-active {
+    border-color: #00484b;
+    background: #eef6f6;
+    color: #00484b;
+  }
+
+  .voy-results-container {
+    padding: 14px 16px 28px;
   }
 
   .voy-results-grid {
     grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .voy-result-card {
+    border-radius: 18px;
+    border: 1px solid #e5e7eb;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.05);
+    cursor: pointer;
+  }
+
+  .voy-result-card-media {
+    aspect-ratio: 2.3 / 1;
+  }
+
+  .voy-duration-pill,
+  .voy-result-inclusions,
+  .voy-book-cta-btn {
+    display: none;
+  }
+
+  .voy-result-card-body {
+    padding: 14px 14px 12px;
+    gap: 8px;
+  }
+
+  .voy-mobile-title-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .voy-result-card-title {
+    font-size: 1.0625rem;
+    font-weight: 700;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  .voy-mobile-duration-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid #00484b;
+    color: #00484b;
+    background: #f0f9f9;
+    font-size: 0.74rem;
+    font-weight: 700;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .voy-mobile-location-line {
+    display: block;
+    font-size: 0.82rem;
+    color: #5c5a55;
+    margin-top: -2px;
+  }
+
+  .voy-mobile-highlights-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding-top: 8px;
+    margin-top: 2px;
+    border-top: 1px solid #eceae4;
+  }
+
+  .voy-mobile-bullets,
+  .voy-mobile-checks {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 0.78rem;
+    color: #414141;
+  }
+
+  .voy-mobile-bullets li {
+    position: relative;
+    padding-left: 11px;
+    overflow-wrap: anywhere;
+  }
+
+  .voy-mobile-bullets li::before {
+    content: '•';
+    position: absolute;
+    left: 0;
+    color: #777;
+  }
+
+  .voy-mobile-checks li {
+    display: flex;
+    align-items: flex-start;
+    gap: 5px;
+    overflow-wrap: anywhere;
+  }
+
+  .voy-mobile-checks li svg {
+    color: #00484b;
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+
+  .voy-result-card-footer {
+    margin-top: 4px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: #f3f4f6;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .voy-mobile-view-details-label {
+    display: inline-block;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: #00484b;
+  }
+
+  .voy-price-block {
+    text-align: right;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 1px;
+  }
+
+  .voy-mobile-party-total {
+    display: block;
+    font-size: 0.74rem;
+    color: #5c5a55;
   }
 
   .voy-edit-guests-grid {

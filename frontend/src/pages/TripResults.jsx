@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   MapPin,
   Calendar,
@@ -8,6 +8,13 @@ import {
   Pencil,
   Star,
   SlidersHorizontal,
+  ArrowLeft,
+  ArrowUpDown,
+  IndianRupee,
+  Clock,
+  Building2,
+  Sparkles,
+  Check,
   X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -269,11 +276,15 @@ const createInitialFilters = (config) => ({
   minCustomerRating: null,
 });
 
-const formatDisplayDate = (isoDate) => {
+const formatMobileDateWithWeekday = (isoDate) => {
   if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return 'Flexible date';
   const [y, m, d] = isoDate.split('-').map(Number);
   const dt = new Date(y, m - 1, d);
-  return dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  return dt.toLocaleDateString('en-GB', {
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+  });
 };
 
 const getResultsSubtitle = (destination, style, currentPage = 1) => {
@@ -543,10 +554,19 @@ const FilterSidebarContent = ({ config, filters, setFilters, onClearAll }) => {
   );
 };
 
+const formatDisplayDate = (isoDate) => {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return 'Flexible date';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+};
+
 const TripResults = () => {
   const { isAuthenticated, openLoginModal } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const { slug } = useParams();
+  const navigate = useNavigate();
+  const location = useLocation();
 
   const destination = searchParams.get('destination') || slug || 'Goa';
   const travelDate = searchParams.get('travelDate') || searchParams.get('startDate') || '';
@@ -569,10 +589,13 @@ const TripResults = () => {
 
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+  const [activeMobileChip, setActiveMobileChip] = useState(null);
   const [selectedPackage, setSelectedPackage] = useState(null);
 
   const pageRootRef = useRef(null);
   const stickyBarRef = useRef(null);
+  const mobileStickyRef = useRef(null);
+  const resultsTopAnchorRef = useRef(null);
   const modalCardRef = useRef(null);
   const lastTriggerRef = useRef(null);
 
@@ -583,23 +606,32 @@ const TripResults = () => {
   const [editInfants, setEditInfants] = useState(infants);
   const [editStyle, setEditStyle] = useState(style);
 
-  // Measure sticky summary bar via ResizeObserver and expose --search-height & --pin
+  // Measure active sticky summary bar (desktop floating card or mobile sticky header) via ResizeObserver
   useEffect(() => {
-    const barEl = stickyBarRef.current;
     const rootEl = pageRootRef.current;
-    if (!barEl || !rootEl) return undefined;
+    if (!rootEl) return undefined;
 
     const updateHeight = () => {
-      const h = Math.round(barEl.getBoundingClientRect().height);
-      rootEl.style.setProperty('--search-height', `${h}px`);
+      const isMobileView = window.innerWidth <= 730;
+      const targetEl = isMobileView ? mobileStickyRef.current : stickyBarRef.current;
+      if (!targetEl) return;
+      const h = Math.round(targetEl.getBoundingClientRect().height);
+      if (h > 0) {
+        rootEl.style.setProperty('--search-height', `${h}px`);
+      }
     };
 
     updateHeight();
 
     if (typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver(updateHeight);
-      ro.observe(barEl);
-      return () => ro.disconnect();
+      if (stickyBarRef.current) ro.observe(stickyBarRef.current);
+      if (mobileStickyRef.current) ro.observe(mobileStickyRef.current);
+      window.addEventListener('resize', updateHeight);
+      return () => {
+        ro.disconnect();
+        window.removeEventListener('resize', updateHeight);
+      };
     }
     window.addEventListener('resize', updateHeight);
     return () => window.removeEventListener('resize', updateHeight);
@@ -709,7 +741,8 @@ const TripResults = () => {
   }, [fetchResults]);
 
   // Body scroll lock, focus trap, Escape key & focus restoration ONLY when dialog/drawer is open
-  const anyDialogOpen = editModalOpen || mobileFilterOpen || Boolean(selectedPackage);
+  const anyDialogOpen =
+    editModalOpen || mobileFilterOpen || Boolean(activeMobileChip) || Boolean(selectedPackage);
   useEffect(() => {
     if (!anyDialogOpen) return undefined;
 
@@ -730,6 +763,7 @@ const TripResults = () => {
         e.preventDefault();
         setEditModalOpen(false);
         setMobileFilterOpen(false);
+        setActiveMobileChip(null);
         setSelectedPackage(null);
         return;
       }
@@ -948,13 +982,147 @@ const TripResults = () => {
     [usingSampleFixture]
   );
 
+  const origin = searchParams.get('origin') || '';
+  const mobileRouteLabel = origin ? `${origin} to ${destination}` : locationLabel;
+  const mobilePartyLabel = `${adults} Adult${adults === 1 ? '' : 's'}${
+    children > 0 ? `, ${children} Child${children === 1 ? '' : 'ren'}` : ''
+  }`;
+
+  const handleMobileBack = () => {
+    if (location.key !== 'default' && window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate('/');
+    }
+  };
+
+  const scrollToResultsAfterApply = () => {
+    setActiveMobileChip(null);
+    setMobileFilterOpen(false);
+    setTimeout(() => {
+      resultsTopAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 40);
+  };
+
   const heroImageUrl = resolveDestinationHeroImage(destination);
   const editHeroImageUrl = resolveDestinationHeroImage(editDest || destination);
   const showSampleNotice = usingSampleFixture && !error;
 
   return (
     <div className="voy-results-page" ref={pageRootRef}>
-      {/* 1. Floating Sticky White Search Card (sibling before hero) */}
+      {/* Mobile-only Sticky Header (<= 730px) */}
+      <div className="voy-mobile-sticky-header" ref={mobileStickyRef}>
+        <div className="voy-mobile-summary-pill">
+          <button
+            type="button"
+            className="voy-mobile-back-btn"
+            aria-label="Go back"
+            onClick={handleMobileBack}
+          >
+            <ArrowLeft size={19} />
+          </button>
+
+          <div className="voy-mobile-summary-center">
+            <strong className="voy-mobile-route-text">{mobileRouteLabel}</strong>
+            <span className="voy-mobile-meta-text">
+              {formatMobileDateWithWeekday(travelDate)} · {mobilePartyLabel}
+            </span>
+          </div>
+
+          <span className="voy-mobile-pill-divider" aria-hidden="true" />
+
+          <button
+            type="button"
+            className="voy-mobile-edit-btn"
+            onClick={(e) => openEditSearch(e.currentTarget)}
+          >
+            <Pencil size={15} aria-hidden="true" />
+            <span>Edit</span>
+          </button>
+        </div>
+
+        <div className="voy-mobile-chips-rail" role="region" aria-label="Sort and filter options">
+          <button
+            type="button"
+            className={`voy-mobile-chip ${sortBy !== 'best_seller' ? 'is-active' : ''}`}
+            onClick={(e) => {
+              lastTriggerRef.current = e.currentTarget;
+              setActiveMobileChip('sort');
+            }}
+          >
+            <ArrowUpDown size={14} aria-hidden="true" />
+            <span>Sort</span>
+          </button>
+
+          <button
+            type="button"
+            className={`voy-mobile-chip ${
+              filters.stayTransfers.length > 0 || filters.attractions.length > 0 ? 'is-active' : ''
+            }`}
+            onClick={(e) => {
+              lastTriggerRef.current = e.currentTarget;
+              setMobileFilterOpen(true);
+            }}
+          >
+            <SlidersHorizontal size={14} aria-hidden="true" />
+            <span>Filters</span>
+          </button>
+
+          <button
+            type="button"
+            className={`voy-mobile-chip ${
+              filters.minPrice > filterConfig.minPrice || filters.maxPrice < filterConfig.maxPrice
+                ? 'is-active'
+                : ''
+            }`}
+            onClick={(e) => {
+              lastTriggerRef.current = e.currentTarget;
+              setActiveMobileChip('budget');
+            }}
+          >
+            <IndianRupee size={14} aria-hidden="true" />
+            <span>Budget</span>
+          </button>
+
+          <button
+            type="button"
+            className={`voy-mobile-chip ${filters.durations.length > 0 ? 'is-active' : ''}`}
+            onClick={(e) => {
+              lastTriggerRef.current = e.currentTarget;
+              setActiveMobileChip('duration');
+            }}
+          >
+            <Clock size={14} aria-hidden="true" />
+            <span>Duration</span>
+          </button>
+
+          <button
+            type="button"
+            className={`voy-mobile-chip ${filters.starRatings.length > 0 ? 'is-active' : ''}`}
+            onClick={(e) => {
+              lastTriggerRef.current = e.currentTarget;
+              setActiveMobileChip('hotel');
+            }}
+          >
+            <Building2 size={14} aria-hidden="true" />
+            <span>Hotel Category</span>
+          </button>
+
+          <button
+            type="button"
+            className={`voy-mobile-chip ${filters.themes.length > 0 ? 'is-active' : ''}`}
+            onClick={(e) => {
+              lastTriggerRef.current = e.currentTarget;
+              setActiveMobileChip('themes');
+            }}
+          >
+            <Sparkles size={14} aria-hidden="true" />
+            <span>Themes</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 1. Floating Sticky White Search Card (desktop & tablet > 730px) */}
       <div className="voy-floating-search-wrap">
         <div className="voy-results-container">
           <div className="voy-floating-search-card" ref={stickyBarRef}>
@@ -1045,7 +1213,8 @@ const TripResults = () => {
 
       {/* 3. Main Centered Results Area */}
       <div
-        className={`voy-results-container ${
+        ref={resultsTopAnchorRef}
+        className={`voy-results-container voy-results-scroll-anchor ${
           showSampleNotice ? 'voy-results-after-notice' : 'voy-results-overlap'
         }`}
       >
@@ -1113,59 +1282,115 @@ const TripResults = () => {
             ) : (
               <>
                 <div className="voy-results-grid">
-                  {paginatedPackages.map((pkg) => (
-                    <article key={pkg.id} className="voy-result-card">
-                      <div className="voy-result-card-media">
-                        <img
-                          src={pkg.image}
-                          alt={pkg.title}
-                          loading="lazy"
-                          decoding="async"
-                          style={pkg.objectPosition ? { objectPosition: pkg.objectPosition } : undefined}
-                          onError={(e) => {
-                            if (e.currentTarget.dataset.fallbackApplied) return;
-                            e.currentTarget.dataset.fallbackApplied = '1';
-                            e.currentTarget.src = HERO_IMAGES.tourPackages;
-                          }}
-                        />
-                        <span className="voy-duration-pill">{pkg.badge}</span>
-                      </div>
-
-                      <div className="voy-result-card-body">
-                        <h2 className="voy-result-card-title">{pkg.title}</h2>
-
-                        <div className="voy-result-rating-row">
-                          <span className="voy-rating-score">{pkg.rating.toFixed(1)}</span>
-                          <span className="voy-rating-star" aria-hidden="true">
-                            <Star size={13} fill="currentColor" />
-                          </span>
-                          <span className="voy-rating-reviews">({pkg.reviewsCount} reviews)</span>
+                  {paginatedPackages.map((pkg) => {
+                    const estPartyTotal = Number(pkg.pricePerPerson) * totalTravellers;
+                    return (
+                      <article
+                        key={pkg.id}
+                        className="voy-result-card"
+                        tabIndex={0}
+                        role="button"
+                        aria-label={`View details and book ${pkg.title}`}
+                        onClick={(e) => {
+                          if (e.target.closest('button')) return;
+                          lastTriggerRef.current = e.currentTarget;
+                          setSelectedPackage(pkg);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            lastTriggerRef.current = e.currentTarget;
+                            setSelectedPackage(pkg);
+                          }
+                        }}
+                      >
+                        <div className="voy-result-card-media">
+                          <img
+                            src={pkg.image}
+                            alt={pkg.title}
+                            loading="lazy"
+                            decoding="async"
+                            style={pkg.objectPosition ? { objectPosition: pkg.objectPosition } : undefined}
+                            onError={(e) => {
+                              if (e.currentTarget.dataset.fallbackApplied) return;
+                              e.currentTarget.dataset.fallbackApplied = '1';
+                              e.currentTarget.src = HERO_IMAGES.tourPackages;
+                            }}
+                          />
+                          <span className="voy-duration-pill">{pkg.badge}</span>
                         </div>
 
-                        <p className="voy-result-inclusions">{pkg.inclusions.join(' · ')}</p>
-
-                        <div className="voy-result-card-footer">
-                          <div className="voy-price-block">
-                            <strong className="voy-price-amount">
-                              ₹{Number(pkg.pricePerPerson).toLocaleString('en-IN')}
-                            </strong>
-                            <span className="voy-price-unit">/ person</span>
+                        <div className="voy-result-card-body">
+                          <div className="voy-mobile-title-row">
+                            <h2 className="voy-result-card-title">{pkg.title}</h2>
+                            <span className="voy-mobile-duration-chip">{pkg.badge}</span>
                           </div>
 
-                          <button
-                            type="button"
-                            className="voy-book-cta-btn"
-                            onClick={(e) => {
-                              lastTriggerRef.current = e.currentTarget;
-                              setSelectedPackage(pkg);
-                            }}
-                          >
-                            View Details &amp; Book
-                          </button>
+                          <p className="voy-mobile-location-line">
+                            {pkg.destination || displayDestination}
+                            {pkg.country ? `, ${pkg.country}` : ''}
+                          </p>
+
+                          <div className="voy-result-rating-row">
+                            <span className="voy-rating-score">{pkg.rating.toFixed(1)}</span>
+                            <span className="voy-rating-star" aria-hidden="true">
+                              <Star size={13} fill="currentColor" />
+                            </span>
+                            <span className="voy-rating-reviews">({pkg.reviewsCount} reviews)</span>
+                          </div>
+
+                          <p className="voy-result-inclusions">{pkg.inclusions.join(' · ')}</p>
+
+                          {/* Mobile 2-column bulleted inclusions & teal checkmark highlights */}
+                          <div className="voy-mobile-highlights-grid">
+                            <ul className="voy-mobile-bullets">
+                              {pkg.inclusions.slice(0, 3).map((inc, idx) => (
+                                <li key={idx}>{inc}</li>
+                              ))}
+                            </ul>
+                            <ul className="voy-mobile-checks">
+                              {(pkg.themes?.length ? pkg.themes : pkg.inclusions.slice(3, 5))
+                                .slice(0, 2)
+                                .map((hl, idx) => (
+                                  <li key={idx}>
+                                    <Check size={13} aria-hidden="true" />
+                                    <span>{hl}</span>
+                                  </li>
+                                ))}
+                            </ul>
+                          </div>
+
+                          <div className="voy-result-card-footer">
+                            <span className="voy-mobile-view-details-label">View details</span>
+
+                            <div className="voy-price-block">
+                              <strong className="voy-price-amount">
+                                ₹{Number(pkg.pricePerPerson).toLocaleString('en-IN')}
+                              </strong>
+                              <span className="voy-price-unit">/ person</span>
+                              {totalTravellers > 1 && (
+                                <span className="voy-mobile-party-total">
+                                  Est. ₹{estPartyTotal.toLocaleString('en-IN')} total
+                                </span>
+                              )}
+                            </div>
+
+                            <button
+                              type="button"
+                              className="voy-book-cta-btn"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                lastTriggerRef.current = e.currentTarget;
+                                setSelectedPackage(pkg);
+                              }}
+                            >
+                              View Details &amp; Book
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    </article>
-                  ))}
+                      </article>
+                    );
+                  })}
                 </div>
 
                 {totalPages > 1 && (
@@ -1372,7 +1597,207 @@ const TripResults = () => {
                 type="button"
                 className="btn-teal"
                 style={{ flex: 2 }}
-                onClick={() => setMobileFilterOpen(false)}
+                onClick={scrollToResultsAfterApply}
+              >
+                Apply ({filteredAndSorted.length})
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Chip Dialogs (Sort, Budget, Duration, Hotel Category, Themes) */}
+      {activeMobileChip && (
+        <div
+          className="voy-results-modal-backdrop"
+          onClick={() => setActiveMobileChip(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Select ${activeMobileChip}`}
+        >
+          <div
+            ref={modalCardRef}
+            className="voy-results-modal-card"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="voy-modal-close-btn"
+              aria-label="Close dialog"
+              onClick={() => setActiveMobileChip(null)}
+            >
+              <X size={16} />
+            </button>
+
+            {activeMobileChip === 'sort' && (
+              <div>
+                <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.35rem', marginBottom: 14 }}>
+                  Sort packages
+                </h2>
+                <div className="voy-checkbox-list">
+                  {sortOptions.map((opt) => (
+                    <label key={opt.key} className="voy-checkbox-item" style={{ padding: '6px 0' }}>
+                      <input
+                        type="radio"
+                        name="mobile-sort"
+                        checked={sortBy === opt.key}
+                        onChange={() => handleSortChange(opt.key)}
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeMobileChip === 'budget' && (
+              <div>
+                <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.35rem', marginBottom: 14 }}>
+                  Budget (per person)
+                </h2>
+                <div className="voy-price-values">
+                  <span>₹{filters.minPrice.toLocaleString('en-IN')}</span>
+                  <span>₹{filters.maxPrice.toLocaleString('en-IN')}</span>
+                </div>
+                <div className="voy-dual-slider">
+                  <div className="voy-slider-track" />
+                  <input
+                    type="range"
+                    min={filterConfig.minPrice}
+                    max={filterConfig.maxPrice}
+                    step={filterConfig.step}
+                    value={filters.minPrice}
+                    aria-label="Minimum price per person"
+                    className="voy-range-input"
+                    onChange={(e) => {
+                      const val = Math.min(Number(e.target.value), filters.maxPrice - filterConfig.step);
+                      handleFiltersChange((p) => ({ ...p, minPrice: val }));
+                    }}
+                  />
+                  <input
+                    type="range"
+                    min={filterConfig.minPrice}
+                    max={filterConfig.maxPrice}
+                    step={filterConfig.step}
+                    value={filters.maxPrice}
+                    aria-label="Maximum price per person"
+                    className="voy-range-input"
+                    onChange={(e) => {
+                      const val = Math.max(Number(e.target.value), filters.minPrice + filterConfig.step);
+                      handleFiltersChange((p) => ({ ...p, maxPrice: val }));
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {activeMobileChip === 'duration' && (
+              <div>
+                <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.35rem', marginBottom: 14 }}>
+                  Duration
+                </h2>
+                <div className="voy-checkbox-list">
+                  {(filterConfig.durations || DURATION_OPTIONS).map((opt) => (
+                    <label key={opt} className="voy-checkbox-item" style={{ padding: '4px 0' }}>
+                      <input
+                        type="checkbox"
+                        checked={filters.durations.includes(opt)}
+                        onChange={() =>
+                          handleFiltersChange((p) => ({
+                            ...p,
+                            durations: p.durations.includes(opt)
+                              ? p.durations.filter((x) => x !== opt)
+                              : [...p.durations, opt],
+                          }))
+                        }
+                      />
+                      <span>{opt}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeMobileChip === 'hotel' && (
+              <div>
+                <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.35rem', marginBottom: 14 }}>
+                  Hotel Category
+                </h2>
+                <div className="voy-checkbox-list">
+                  {filterConfig.starRatings.map((opt) => (
+                    <label key={opt} className="voy-checkbox-item" style={{ padding: '4px 0' }}>
+                      <input
+                        type="checkbox"
+                        checked={filters.starRatings.includes(opt)}
+                        onChange={() =>
+                          handleFiltersChange((p) => ({
+                            ...p,
+                            starRatings: p.starRatings.includes(opt)
+                              ? p.starRatings.filter((x) => x !== opt)
+                              : [...p.starRatings, opt],
+                          }))
+                        }
+                      />
+                      <span>{opt}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeMobileChip === 'themes' && (
+              <div>
+                <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.35rem', marginBottom: 14 }}>
+                  Themes
+                </h2>
+                <div className="voy-checkbox-list">
+                  {filterConfig.themes.map((opt) => (
+                    <label key={opt} className="voy-checkbox-item" style={{ padding: '4px 0' }}>
+                      <input
+                        type="checkbox"
+                        checked={filters.themes.includes(opt)}
+                        onChange={() =>
+                          handleFiltersChange((p) => ({
+                            ...p,
+                            themes: p.themes.includes(opt)
+                              ? p.themes.filter((x) => x !== opt)
+                              : [...p.themes, opt],
+                          }))
+                        }
+                      />
+                      <span>{opt}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="voy-drawer-footer">
+              <button
+                type="button"
+                className="btn-outline-teal"
+                style={{ flex: 1 }}
+                onClick={() => {
+                  if (activeMobileChip === 'sort') handleSortChange('best_seller');
+                  if (activeMobileChip === 'budget') {
+                    handleFiltersChange((p) => ({
+                      ...p,
+                      minPrice: filterConfig.minPrice,
+                      maxPrice: filterConfig.maxPrice,
+                    }));
+                  }
+                  if (activeMobileChip === 'duration') handleFiltersChange((p) => ({ ...p, durations: [] }));
+                  if (activeMobileChip === 'hotel') handleFiltersChange((p) => ({ ...p, starRatings: [] }));
+                  if (activeMobileChip === 'themes') handleFiltersChange((p) => ({ ...p, themes: [] }));
+                }}
+              >
+                Clear
+              </button>
+              <button
+                type="button"
+                className="btn-teal"
+                style={{ flex: 2 }}
+                onClick={scrollToResultsAfterApply}
               >
                 Apply ({filteredAndSorted.length})
               </button>
