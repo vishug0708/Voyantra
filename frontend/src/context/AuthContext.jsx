@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { setUnauthorizedHandler } from '../services/api';
@@ -23,6 +23,7 @@ export const AuthProvider = ({ children }) => {
   const [otpContext, setOtpContext] = useState(null);
   const [googlePendingData, setGooglePendingData] = useState(null);
   const [resetToken, setResetToken] = useState(null);
+  const postAuthOptionsRef = useRef(null);
 
   const clearSession = useCallback(() => {
     localStorage.removeItem('voyantra_token');
@@ -76,7 +77,12 @@ export const AuthProvider = ({ children }) => {
         setResetToken(null);
         toast.success(toastMessage || `Welcome back, ${data.user.firstName}!`);
 
-        if (data.user.redirectTo) {
+        const postOpts = postAuthOptionsRef.current;
+        postAuthOptionsRef.current = null;
+        if (postOpts?.onSuccess) {
+          postOpts.onSuccess(data.user);
+        }
+        if (!postOpts?.stayOnPage && data.user.redirectTo) {
           navigate(data.user.redirectTo);
         }
       }
@@ -234,13 +240,15 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const openLoginModal = (view = 'login') => {
+  const openLoginModal = (view = 'login', options = null) => {
     const normalizedView = view === 'register' ? 'create-account' : view;
+    postAuthOptionsRef.current = options;
     setAuthModalView(normalizedView);
     setAuthModalOpen(true);
   };
 
   const closeLoginModal = () => {
+    postAuthOptionsRef.current = null;
     setAuthModalOpen(false);
   };
 

@@ -1,0 +1,1594 @@
+.voy-pd-page {
+  background: #faf9f6;
+  color: #171717;
+  min-height: 80vh;
+  padding: calc(var(--nav-height, 76px) + 22px) 0 64px;
+}
+
+.voy-pd-container {
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.voy-pd-state-card {
+  background: #ffffff;
+  border: 1px solid #e2e5e4;
+  border-radius: 16px;
+  padding: 40px 24px;
+  text-align: center;
+}
+
+.voy-pd-skeleton-hero {
+  height: 240px;
+  border-radius: 12px;
+  background: #eef1f0;
+  margin-bottom: 18px;
+}
+
+.voy-pd-top-nav-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.voy-pd-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #e2e5e4;
+  background: #ffffff;
+  color: #00484b;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.voy-pd-breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.84rem;
+  color: #606060;
+}
+
+.voy-pd-breadcrumb a {
+  color: #00484b;
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.voy-pd-breadcrumb a:hover {
+  text-decoration: underline;
+}
+
+.voy-pd-header {
+  margin-bottom: 18px;
+}
+
+.voy-pd-title {
+  font-family: var(--font-serif);
+  font-size: clamp(1.65rem, 2.8vw, 2.25rem);
+  font-weight: 700;
+  color: #171717;
+  margin-bottom: 10px;
+  line-height: 1.2;
+}
+
+.voy-pd-badges-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.voy-pd-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid #e2e5e4;
+  background: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #303030;
+}
+
+.voy-pd-badge.is-bestseller {
+  background: #fff7e6;
+  border-color: #f3d28f;
+  color: #8f5e00;
+}
+
+.voy-pd-badge.is-duration {
+  background: #eaf7f4;
+  border-color: #b8e0d8;
+  color: #00484b;
+}
+
+.voy-pd-badge.is-rating svg {
+  color: #d69a18;
+}
+
+/* Gallery */
+.voy-pd-gallery {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 12px;
+  margin-bottom: 24px;
+  height: 390px;
+}
+
+.voy-pd-gallery-main,
+.voy-pd-gallery-thumb {
+  position: relative;
+  border: none;
+  padding: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #e9eceb;
+  cursor: pointer;
+}
+
+.voy-pd-gallery-main img,
+.voy-pd-gallery-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.voy-pd-gallery-side {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  gap: 12px;
+  height: 100%;
+}
+
+.voy-pd-gallery-more {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(0, 46, 50, 0.86);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+/* Main 70/30 layout */
+.voy-pd-main-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(300px, 3fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.voy-pd-left-col {
+  min-width: 0;
+}
+
+.voy-pd-right-col {
+  position: sticky;
+  top: calc(var(--nav-height, 76px) + 16px);
+}
+
+/* Sticky 5 Tabs */
+.voy-pd-tabs-sticky {
+  position: sticky;
+  top: calc(var(--nav-height, 76px));
+  z-index: 50;
+  background: #faf9f6;
+  padding: 6px 0 0;
+  margin-bottom: 18px;
+  border-bottom: 1px solid #e2e5e4;
+}
+
+.voy-pd-tabs-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.voy-pd-tabs-list::-webkit-scrollbar {
+  display: none;
+}
+
+.voy-pd-tab-btn {
+  padding: 12px 16px;
+  border: none;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: #505050;
+  font-size: 0.94rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.2s, border-color 0.2s;
+}
+
+.voy-pd-tab-btn.is-active {
+  color: #00484b;
+  font-weight: 700;
+  border-bottom-color: #00484b;
+}
+
+/* Reusable Cards */
+.voy-pd-section-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.voy-pd-card {
+  background: #ffffff;
+  border: 1px solid #e2e5e4;
+  border-radius: 14px;
+  padding: 20px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
+}
+
+.voy-pd-section-title {
+  font-family: var(--font-serif);
+  font-size: 1.25rem;
+  color: #171717;
+  margin-bottom: 14px;
+}
+
+.voy-pd-muted-meta {
+  font-size: 0.88rem;
+  color: #606060;
+  line-height: 1.5;
+}
+
+.voy-pd-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.voy-pd-highlights-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.voy-pd-highlight-pill {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #eaf7f4;
+  color: #00484b;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.voy-pd-prose p {
+  margin-bottom: 10px;
+  line-height: 1.65;
+  color: #303030;
+}
+
+.voy-pd-prose p:last-child {
+  margin-bottom: 0;
+}
+
+.voy-pd-icon-list,
+.voy-pd-check-list,
+.voy-pd-cross-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 0.9rem;
+}
+
+.voy-pd-icon-list li,
+.voy-pd-check-list li,
+.voy-pd-cross-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.voy-pd-teal-icon {
+  color: #00484b;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.voy-pd-check-badge {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #e6f6ef;
+  color: #16845b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.voy-pd-cross-badge {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fdecec;
+  color: #c62828;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.voy-pd-access-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.voy-pd-access-item {
+  padding: 12px;
+  border-radius: 10px;
+  background: #faf9f6;
+  border: 1px solid #eceae4;
+}
+
+.voy-pd-access-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #00484b;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+
+.voy-pd-access-val {
+  font-size: 0.88rem;
+  color: #303030;
+}
+
+.voy-pd-card-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.voy-pd-quick-itin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.voy-pd-quick-itin-item {
+  border: 1px solid #e2e5e4;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.voy-pd-quick-itin-trigger {
+  width: 100%;
+  padding: 12px 14px;
+  border: none;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.voy-pd-quick-itin-body {
+  padding: 0 14px 12px;
+  font-size: 0.86rem;
+  color: #404040;
+  border-top: 1px solid #f2f1ec;
+  padding-top: 10px;
+}
+
+/* Itinerary Timeline */
+.voy-pd-itin-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.voy-pd-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.voy-pd-day-card {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+.voy-pd-day-marker {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #00484b;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.9rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.voy-pd-day-content {
+  background: #ffffff;
+  border: 1px solid #e2e5e4;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.voy-pd-day-header {
+  width: 100%;
+  padding: 16px 18px;
+  border: none;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.voy-pd-day-date {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #00484b;
+  margin-bottom: 3px;
+}
+
+.voy-pd-day-header-text h3 {
+  font-size: 1.05rem;
+  color: #171717;
+}
+
+.voy-pd-day-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.voy-pd-day-addon-badge {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #eaf7f4;
+  color: #00484b;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.voy-pd-day-body {
+  padding: 0 18px 18px;
+  border-top: 1px solid #eeece6;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 14px;
+}
+
+.voy-pd-day-schedule {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.voy-pd-schedule-slot {
+  background: #faf9f6;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.85rem;
+}
+
+.voy-pd-slot-label {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #00484b;
+  margin-bottom: 4px;
+}
+
+.voy-pd-day-meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f5f7f6;
+  font-size: 0.82rem;
+}
+
+.voy-pd-day-meta-strip span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.voy-pd-selected-acts-box {
+  background: #eaf7f4;
+  border: 1px solid #b8e0d8;
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.voy-pd-selected-acts-box h4 {
+  font-size: 0.86rem;
+  color: #00484b;
+  margin-bottom: 8px;
+}
+
+.voy-pd-selected-acts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.voy-pd-selected-act-pill {
+  background: #ffffff;
+  border-radius: 8px;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.84rem;
+}
+
+.voy-pd-selected-act-pill span {
+  display: block;
+  color: #606060;
+  font-size: 0.78rem;
+}
+
+.voy-pd-remove-act-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid #f0c2c2;
+  background: #fff5f5;
+  color: #c62828;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.voy-pd-sub-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+  color: #171717;
+  margin-bottom: 10px;
+}
+
+.voy-pd-opt-acts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.voy-pd-opt-act-card {
+  border: 1px solid #e2e5e4;
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+}
+
+.voy-pd-opt-act-card.is-selected {
+  border-color: #00484b;
+  background: #eaf7f4;
+}
+
+.voy-pd-opt-act-img {
+  width: 100%;
+  height: 110px;
+  object-fit: cover;
+}
+
+.voy-pd-opt-act-body {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+
+.voy-pd-opt-act-body h5 {
+  font-size: 0.9rem;
+}
+
+.voy-pd-opt-act-body p {
+  font-size: 0.78rem;
+  color: #606060;
+  flex: 1;
+}
+
+.voy-pd-opt-act-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+}
+
+.voy-pd-act-btn {
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #00484b;
+  background: #ffffff;
+  color: #00484b;
+  font-size: 0.8rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.voy-pd-act-btn.is-added {
+  background: #00484b;
+  color: #ffffff;
+}
+
+.voy-pd-act-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.voy-pd-day-requests-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.voy-pd-field-group label {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #505050;
+  margin-bottom: 4px;
+}
+
+.voy-pd-field-group select,
+.voy-pd-field-group input {
+  width: 100%;
+  height: 38px;
+  border: 1px solid #bfc5c4;
+  border-radius: 8px;
+  padding: 0 10px;
+  font-size: 0.84rem;
+  background: #ffffff;
+}
+
+.voy-pd-day-footer-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.voy-pd-text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  color: #00484b;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Stay & Transfers */
+.voy-pd-hotel-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #eeece6;
+}
+
+.voy-pd-hotel-thumb {
+  width: 96px;
+  height: 76px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.voy-pd-hotel-meta {
+  flex: 1;
+  min-width: 200px;
+}
+
+.voy-pd-hotel-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.voy-pd-stay-badge {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #eaf7f4;
+  color: #00484b;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.voy-pd-hotel-stars {
+  color: #d69a18;
+  display: inline-flex;
+  gap: 2px;
+}
+
+.voy-pd-hotel-loc,
+.voy-pd-hotel-dates {
+  font-size: 0.84rem;
+  color: #505050;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 3px;
+}
+
+.voy-pd-rooms-grid,
+.voy-pd-vehicles-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.voy-pd-room-card,
+.voy-pd-vehicle-card {
+  border: 1.5px solid #e2e5e4;
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.voy-pd-room-card.is-selected,
+.voy-pd-vehicle-card.is-selected {
+  border-color: #00484b;
+  background: #eaf7f4;
+}
+
+.voy-pd-room-img-btn,
+.voy-pd-vehicle-img-wrap {
+  position: relative;
+  border: none;
+  padding: 0;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: #f0f2f1;
+  cursor: pointer;
+}
+
+.voy-pd-room-img-btn img,
+.voy-pd-vehicle-img-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.voy-pd-room-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.voy-pd-room-badge.is-included {
+  background: #e6f6ef;
+  color: #16845b;
+}
+
+.voy-pd-room-badge.is-upgrade {
+  background: #ffffff;
+  color: #00484b;
+}
+
+.voy-pd-room-body,
+.voy-pd-vehicle-body {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+.voy-pd-vehicle-cat {
+  font-size: 0.78rem;
+  color: #606060;
+}
+
+.voy-pd-room-specs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.76rem;
+  color: #505050;
+}
+
+.voy-pd-room-specs span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.voy-pd-room-amenities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.voy-pd-room-amenities span {
+  font-size: 0.72rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f5f6f7;
+  color: #404040;
+}
+
+.voy-pd-room-footer {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid #eceae4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.voy-pd-room-price {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.84rem;
+}
+
+.voy-pd-room-price span {
+  font-size: 0.72rem;
+  color: #606060;
+}
+
+.voy-pd-select-btn {
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid #00484b;
+  background: #ffffff;
+  color: #00484b;
+  font-size: 0.8rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.voy-pd-select-btn.is-selected {
+  background: #00484b;
+  color: #ffffff;
+}
+
+/* Policies */
+.voy-pd-policy-pill,
+.voy-pd-pending-tag {
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #fff7e6;
+  color: #8f5e00;
+}
+
+.voy-pd-cancel-timeline {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.voy-pd-cancel-tier {
+  border-radius: 10px;
+  padding: 14px;
+  border: 1px solid #e2e5e4;
+}
+
+.voy-pd-cancel-tier.is-green {
+  background: #eef9f4;
+  border-color: #b7e3cc;
+}
+
+.voy-pd-cancel-tier.is-amber {
+  background: #fffaf0;
+  border-color: #f3d28f;
+}
+
+.voy-pd-cancel-tier.is-red {
+  background: #fff5f5;
+  border-color: #f3c6c6;
+}
+
+.voy-pd-cancel-tier-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+  margin-bottom: 6px;
+}
+
+.voy-pd-cancel-refund {
+  font-weight: 700;
+  font-size: 0.92rem;
+  margin-bottom: 4px;
+}
+
+.voy-pd-cancel-tier p {
+  font-size: 0.8rem;
+  color: #505050;
+}
+
+.voy-pd-policies-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.voy-pd-policy-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.voy-pd-policy-card h3 {
+  font-size: 0.96rem;
+}
+
+.voy-pd-policy-card p {
+  font-size: 0.86rem;
+  color: #505050;
+  line-height: 1.55;
+}
+
+/* FAQ */
+.voy-pd-faq-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #bfc5c4;
+  border-radius: 10px;
+  padding: 0 12px;
+  height: 42px;
+  margin-bottom: 12px;
+}
+
+.voy-pd-faq-search input {
+  border: none;
+  outline: none;
+  width: 100%;
+  font-size: 0.9rem;
+}
+
+.voy-pd-faq-chips {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 8px;
+  margin-bottom: 12px;
+}
+
+.voy-pd-faq-chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #d5d9d8;
+  background: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.voy-pd-faq-chip.is-active {
+  background: #00484b;
+  border-color: #00484b;
+  color: #ffffff;
+}
+
+.voy-pd-faq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.voy-pd-faq-item {
+  border: 1px solid #e2e5e4;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.voy-pd-faq-trigger {
+  width: 100%;
+  padding: 13px 16px;
+  border: none;
+  background: #ffffff;
+  color: #171717;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  font-weight: 600;
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+
+.voy-pd-faq-item.is-open .voy-pd-faq-trigger {
+  background: #00484b;
+  color: #ffffff;
+}
+
+.voy-pd-faq-answer {
+  padding: 13px 16px;
+  background: #eaf7f4;
+  color: #1f2937;
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+
+.voy-pd-still-questions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.voy-pd-support-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Booking Summary */
+.voy-pd-summary-card {
+  background: #ffffff;
+  border: 1px solid #e2e5e4;
+  border-radius: 16px;
+  padding: 20px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.voy-pd-summary-price-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.voy-pd-summary-from {
+  font-size: 0.78rem;
+  color: #606060;
+}
+
+.voy-pd-summary-base strong {
+  font-size: 1.55rem;
+  color: #171717;
+}
+
+.voy-pd-summary-base span {
+  font-size: 0.84rem;
+  color: #606060;
+  margin-left: 4px;
+}
+
+.voy-pd-sample-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #fff7e6;
+  color: #8f5e00;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.voy-pd-summary-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.voy-pd-summary-row-box {
+  border: 1px solid #e2e5e4;
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.voy-pd-ctrl-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.74rem;
+  color: #606060;
+}
+
+.voy-pd-summary-row-box strong {
+  font-size: 0.88rem;
+}
+
+.voy-pd-inline-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: #eaf7f4;
+  color: #00484b;
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.voy-pd-inline-popover {
+  border: 1px solid #e2e5e4;
+  border-radius: 10px;
+  padding: 10px;
+  background: #faf9f6;
+}
+
+.voy-pd-inline-popover label {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.voy-pd-inline-popover input {
+  width: 100%;
+  height: 36px;
+  border: 1px solid #bfc5c4;
+  border-radius: 8px;
+  padding: 0 8px;
+}
+
+.voy-pd-travellers-edit {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.voy-pd-summary-selections {
+  font-size: 0.82rem;
+  border-top: 1px solid #eeece6;
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.voy-pd-summary-selections ul {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.voy-pd-summary-selections li,
+.voy-pd-summary-vehicle-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.voy-pd-coupon-row {
+  display: flex;
+  gap: 8px;
+}
+
+.voy-pd-coupon-input-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #bfc5c4;
+  border-radius: 8px;
+  padding: 0 10px;
+  height: 38px;
+}
+
+.voy-pd-coupon-input-wrap input {
+  border: none;
+  outline: none;
+  width: 100%;
+  font-size: 0.82rem;
+}
+
+.voy-pd-coupon-btn {
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid #00484b;
+  background: #ffffff;
+  color: #00484b;
+  font-weight: 700;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.voy-pd-breakdown-toggle {
+  border: none;
+  background: transparent;
+  color: #00484b;
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+}
+
+.voy-pd-breakdown-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.84rem;
+}
+
+.voy-pd-bd-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.voy-pd-bd-row.is-discount {
+  color: #16845b;
+  font-weight: 600;
+}
+
+.voy-pd-summary-total-box {
+  background: #eaf7f4;
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.voy-pd-summary-total-box span {
+  display: block;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #00484b;
+}
+
+.voy-pd-summary-total-box small {
+  font-size: 0.75rem;
+  color: #505050;
+}
+
+.voy-pd-summary-total-box strong {
+  font-size: 1.35rem;
+  color: #00484b;
+}
+
+.voy-pd-advance-note {
+  font-size: 0.8rem;
+  color: #505050;
+  text-align: center;
+}
+
+.voy-pd-book-btn {
+  width: 100%;
+  justify-content: center;
+  padding: 13px 16px;
+  font-size: 0.96rem;
+}
+
+.voy-pd-secondary-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+/* Lightbox & Modals */
+.voy-pd-lightbox-backdrop,
+.voy-pd-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  background: rgba(0, 28, 30, 0.78);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+
+.voy-pd-lightbox-inner {
+  width: 100%;
+  max-width: 960px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.voy-pd-lightbox-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #ffffff;
+}
+
+.voy-pd-lightbox-close,
+.voy-pd-modal-close {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid #e2e5e4;
+  background: #ffffff;
+  color: #171717;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.voy-pd-modal-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 5;
+}
+
+.voy-pd-lightbox-stage {
+  position: relative;
+  height: 62vh;
+  background: #000;
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.voy-pd-lightbox-stage img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.voy-pd-lightbox-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.9);
+  color: #171717;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.voy-pd-lightbox-nav.is-prev { left: 14px; }
+.voy-pd-lightbox-nav.is-next { right: 14px; }
+
+.voy-pd-lightbox-thumbs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+}
+
+.voy-pd-lightbox-thumb-btn {
+  width: 72px;
+  height: 52px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 2px solid transparent;
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.voy-pd-lightbox-thumb-btn.is-active {
+  border-color: #d69a18;
+}
+
+.voy-pd-lightbox-thumb-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.voy-pd-modal-card,
+.voy-pd-sheet-card {
+  position: relative;
+  width: 100%;
+  max-width: 560px;
+  max-height: 90dvh;
+  overflow-y: auto;
+  background: #ffffff;
+  border-radius: 16px;
+}
+
+.voy-pd-preview-img {
+  width: 100%;
+  height: 240px;
+  object-fit: cover;
+}
+
+.voy-pd-preview-body {
+  padding: 20px;
+}
+
+.voy-pd-review-summary-box {
+  background: #faf9f6;
+  border: 1px solid #e2e5e4;
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.9rem;
+}
+
+/* Mobile bottom bar hidden on desktop */
+.voy-pd-mobile-bar {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .voy-pd-main-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .voy-pd-right-col {
+    display: none;
+  }
+
+  .voy-pd-rooms-grid,
+  .voy-pd-vehicles-grid,
+  .voy-pd-cancel-timeline,
+  .voy-pd-policies-grid,
+  .voy-pd-day-schedule {
+    grid-template-columns: 1fr;
+  }
+
+  .voy-pd-mobile-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 950;
+    background: #ffffff;
+    border-top: 1px solid #e2e5e4;
+    box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.08);
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .voy-pd-mobile-bar-left {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .voy-pd-mobile-bar-left strong {
+    font-size: 1.12rem;
+    color: #00484b;
+  }
+
+  .voy-pd-mobile-bd-link {
+    border: none;
+    background: transparent;
+    padding: 0;
+    text-align: left;
+    font-size: 0.76rem;
+    color: #00484b;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .voy-pd-page {
+    padding-bottom: 92px;
+  }
+}
+
+@media (max-width: 730px) {
+  .voy-pd-container {
+    padding: 0 16px;
+  }
+
+  .voy-pd-gallery {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+
+  .voy-pd-gallery-main {
+    aspect-ratio: 16 / 10;
+  }
+
+  .voy-pd-gallery-side {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto;
+    height: 100px;
+  }
+
+  .voy-pd-two-col,
+  .voy-pd-access-grid,
+  .voy-pd-day-requests-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .voy-pd-day-card {
+    grid-template-columns: 1fr;
+  }
+
+  .voy-pd-day-marker {
+    display: none;
+  }
+}

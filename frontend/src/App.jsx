@@ -7,6 +7,8 @@ import AuthModal from './pages/components/common/AuthModal';
 import ProtectedRoute from './pages/components/common/ProtectedRoute';
 import HomePage from './pages/index';
 import TripResults from './pages/TripResults';
+import PackageDetails from './pages/PackageDetails';
+import TravellerDetails from './pages/TravellerDetails';
 import Destinations from './pages/Destinations';
 import TourPackages from './pages/TourPackages';
 import Hotels from './pages/Hotels';
@@ -35,6 +37,16 @@ function App() {
             <Routes>
               <Route path="/" element={<HomePage />} />
               <Route path="/trip-results" element={<TripResults pageTitle="Trip search results" />} />
+              <Route path="/package-details/:packageId" element={<PackageDetails />} />
+              <Route path="/packages/:packageId" element={<PackageDetails />} />
+              <Route
+                path="/booking/traveller-details"
+                element={
+                  <ProtectedRoute allowedRoles={['user', 'super_admin']}>
+                    <TravellerDetails />
+                  </ProtectedRoute>
+                }
+              />
               <Route path="/tour-packages" element={<TourPackages />} />
               <Route path="/tour-packages/:slug" element={<TourPackages />} />
               <Route path="/destinations" element={<Destinations />} />

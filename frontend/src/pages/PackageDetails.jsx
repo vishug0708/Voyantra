@@ -1,0 +1,797 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import toast from 'react-hot-toast';
+import {
+  ArrowLeft,
+  ChevronRight,
+  Clock,
+  Download,
+  MapPin,
+  ShieldCheck,
+  Star,
+  X,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import {
+  createServerBookingDraft,
+  fetchPackageById,
+  persistPackageCustomization,
+  requestPackageQuote,
+} from '../services/packageService';
+import { resolveFullPackageDetails } from '../utils/packageDetails/packageDetailsResolver';
+import { calculatePackagePricing, COUPONS, formatINR } from '../utils/packageDetails/pricingCalculator';
+import {
+  clearPackageCustomization,
+  loadPackageCustomization,
+  savePackageCustomization,
+} from '../utils/packageDetails/customizationStorage';
+import { formatCalendarDate } from '../utils/packageDetails/itineraryGenerator';
+import PackageGallery from './components/packageDetails/PackageGallery';
+import PackageOverview from './components/packageDetails/PackageOverview';
+import ItineraryTab from './components/packageDetails/ItineraryTab';
+import StayAndTransfersTab from './components/packageDetails/StayAndTransfersTab';
+import PoliciesTab from './components/packageDetails/PoliciesTab';
+import FaqTab from './components/packageDetails/FaqTab';
+import BookingSummary from './components/packageDetails/BookingSummary';
+import './PackageDetails.css';
+
+const TABS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'itinerary', label: 'Itinerary' },
+  { id: 'stay-transfers', label: 'Stay & Transfers' },
+  { id: 'policies', label: 'Policies' },
+  { id: 'faq', label: 'FAQ' },
+];
+
+const getTodayLocalIso = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate()
+  ).padStart(2, '0')}`;
+};
+
+const getDefaultFutureDate = () => {
+  const dt = new Date();
+  dt.setDate(dt.getDate() + 14);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(
+    dt.getDate()
+  ).padStart(2, '0')}`;
+};
+
+const PackageDetails = () => {
+  const { packageId } = useParams();
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { isAuthenticated, openLoginModal } = useAuth();
+
+  const todayIso = useMemo(() => getTodayLocalIso(), []);
+  const tabRefs = useRef({});
+  const pendingBookAfterLoginRef = useRef(false);
+
+  const [dbPackage, setDbPackage] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [reloadTick, setReloadTick] = useState(0);
+  const [activeTab, setActiveTab] = useState('overview');
+  const [mobileBreakdownOpen, setMobileBreakdownOpen] = useState(false);
+  const [reviewPlanOpen, setReviewPlanOpen] = useState(false);
+  const [isSubmittingBooking, setIsSubmittingBooking] = useState(false);
+
+  // Initialize search & customization state from sessionStorage or URL params
+  const initialDraft = useMemo(() => loadPackageCustomization(packageId), [packageId]);
+
+  const [travelDate, setTravelDate] = useState(() => {
+    const fromUrl = searchParams.get('travelDate');
+    if (fromUrl && fromUrl >= todayIso) return fromUrl;
+    if (initialDraft?.travelDate && initialDraft.travelDate >= todayIso) return initialDraft.travelDate;
+    return getDefaultFutureDate();
+  });
+
+  const [adults, setAdults] = useState(() => {
+    const v = Number(searchParams.get('adults') || initialDraft?.adults || 2);
+    return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 2;
+  });
+
+  const [children, setChildren] = useState(() => {
+    const v = Number(searchParams.get('children') ?? initialDraft?.children ?? 0);
+    return Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+  });
+
+  const [tripStyle] = useState(
+    () => searchParams.get('style') || initialDraft?.tripStyle || 'Family & Leisure'
+  );
+
+  const [selectedRooms, setSelectedRooms] = useState(() => initialDraft?.selectedRooms || {});
+  const [selectedVehicleId, setSelectedVehicleId] = useState(
+    () => initialDraft?.selectedVehicleId || 'ac-sedan'
+  );
+  const [selectedActivitiesByDay, setSelectedActivitiesByDay] = useState(
+    () => initialDraft?.selectedActivitiesByDay || {}
+  );
+  const [timingRequestsByDay, setTimingRequestsByDay] = useState(
+    () => initialDraft?.timingRequestsByDay || {}
+  );
+  const [specialRequestsByDay, setSpecialRequestsByDay] = useState(
+    () => initialDraft?.specialRequestsByDay || {}
+  );
+  const [couponInput, setCouponInput] = useState(() => initialDraft?.couponCode || '');
+  const [appliedCouponCode, setAppliedCouponCode] = useState(() => initialDraft?.couponCode || '');
+
+  useEffect(() => {
+    if (!packageId) return undefined;
+    let active = true;
+    fetchPackageById(packageId)
+      .then((res) => {
+        if (!active) return;
+        setDbPackage(res?.data || null);
+        setLoadError('');
+      })
+      .catch((err) => {
+        if (!active) return;
+        setLoadError(err?.message || '');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [packageId, reloadTick]);
+
+  const resolved = useMemo(
+    () => resolveFullPackageDetails(packageId, { dbPackage, travelDate }),
+    [packageId, dbPackage, travelDate]
+  );
+
+  const allSelectedActivities = useMemo(
+    () => Object.values(selectedActivitiesByDay).flat(),
+    [selectedActivitiesByDay]
+  );
+
+  const pricing = useMemo(() => {
+    if (!resolved) return null;
+    return calculatePackagePricing({
+      basePricePerPerson: resolved.packageData.pricePerPerson,
+      adults,
+      children,
+      hotelStays: resolved.hotelStays,
+      selectedRooms,
+      selectedVehicleId,
+      selectedActivities: allSelectedActivities,
+      couponCode: appliedCouponCode,
+      isSample: resolved.packageData.isSample,
+    });
+  }, [
+    resolved,
+    adults,
+    children,
+    selectedRooms,
+    selectedVehicleId,
+    allSelectedActivities,
+    appliedCouponCode,
+  ]);
+
+  // Persist non-sensitive customization draft per package
+  useEffect(() => {
+    if (!resolved) return;
+    savePackageCustomization(packageId, {
+      destination: resolved.packageData.destination,
+      travelDate,
+      adults,
+      children,
+      tripStyle,
+      selectedRooms,
+      selectedVehicleId,
+      selectedActivitiesByDay,
+      timingRequestsByDay,
+      specialRequestsByDay,
+      couponCode: appliedCouponCode,
+    });
+  }, [
+    packageId,
+    resolved,
+    travelDate,
+    adults,
+    children,
+    tripStyle,
+    selectedRooms,
+    selectedVehicleId,
+    selectedActivitiesByDay,
+    timingRequestsByDay,
+    specialRequestsByDay,
+    appliedCouponCode,
+  ]);
+
+  // Optional authenticated backend sync (silent best-effort)
+  useEffect(() => {
+    if (!isAuthenticated || !resolved) return undefined;
+    const timer = setTimeout(() => {
+      persistPackageCustomization(packageId, {
+        travelDate,
+        adults,
+        children,
+        tripStyle,
+        state: {
+          selectedRooms,
+          selectedVehicleId,
+          selectedActivitiesByDay,
+          timingRequestsByDay,
+          specialRequestsByDay,
+          couponCode: appliedCouponCode,
+        },
+      }).catch(() => {});
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [
+    isAuthenticated,
+    packageId,
+    resolved,
+    travelDate,
+    adults,
+    children,
+    tripStyle,
+    selectedRooms,
+    selectedVehicleId,
+    selectedActivitiesByDay,
+    timingRequestsByDay,
+    specialRequestsByDay,
+    appliedCouponCode,
+  ]);
+
+  const handleSelectTab = (tabId) => {
+    setActiveTab(tabId);
+    const btn = tabRefs.current[tabId];
+    if (btn && typeof btn.scrollIntoView === 'function') {
+      btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+  };
+
+  const handleAddActivity = (dayNum, activity) => {
+    setSelectedActivitiesByDay((prev) => {
+      const existingAll = Object.values(prev).flat();
+      if (existingAll.some((a) => a.id === activity.id)) {
+        toast.error('This experience is already added to your itinerary.');
+        return prev;
+      }
+      const dayList = prev[dayNum] || [];
+      toast.success(`Added "${activity.name}" to Day ${dayNum}`);
+      return { ...prev, [dayNum]: [...dayList, activity] };
+    });
+  };
+
+  const handleRemoveActivity = (dayNum, activityId) => {
+    setSelectedActivitiesByDay((prev) => {
+      const nextDay = (prev[dayNum] || []).filter((a) => a.id !== activityId);
+      toast.success('Removed optional activity');
+      return { ...prev, [dayNum]: nextDay };
+    });
+  };
+
+  const handleSelectRoom = (stayId, roomId) => {
+    setSelectedRooms((prev) => ({ ...prev, [stayId]: roomId }));
+    toast.success('Room selection updated');
+  };
+
+  const handleSelectVehicle = (vehicleId) => {
+    setSelectedVehicleId(vehicleId);
+    toast.success('Transfer vehicle updated');
+  };
+
+  const handleResetDay = (dayNum) => {
+    setSelectedActivitiesByDay((prev) => {
+      const copy = { ...prev };
+      delete copy[dayNum];
+      return copy;
+    });
+    setTimingRequestsByDay((prev) => {
+      const copy = { ...prev };
+      delete copy[dayNum];
+      return copy;
+    });
+    setSpecialRequestsByDay((prev) => {
+      const copy = { ...prev };
+      delete copy[dayNum];
+      return copy;
+    });
+    toast.success(`Day ${dayNum} reset to default`);
+  };
+
+  const handleResetAllCustomizations = () => {
+    setSelectedRooms({});
+    setSelectedVehicleId('ac-sedan');
+    setSelectedActivitiesByDay({});
+    setTimingRequestsByDay({});
+    setSpecialRequestsByDay({});
+    setCouponInput('');
+    setAppliedCouponCode('');
+    clearPackageCustomization(packageId);
+    toast.success('All customizations restored to default');
+  };
+
+  const handleApplyCoupon = () => {
+    const clean = couponInput.trim().toUpperCase();
+    if (!clean) return;
+    if (!COUPONS[clean]) {
+      toast.error('Invalid promo code. Try FAMILY12, SUNSET15, or POOL10.');
+      return;
+    }
+    setAppliedCouponCode(clean);
+    toast.success(`Coupon ${clean} applied!`);
+  };
+
+  const handleDownloadItinerary = () => {
+    if (!resolved || !pricing) return;
+    const { packageData, itineraryDays, hotelStays } = resolved;
+    const lines = [
+      `VOYANTRA — YOUR JOURNEY, YOUR WAY`,
+      `Package: ${packageData.title} (${packageData.badge})`,
+      `Destination: ${packageData.destination}, ${packageData.country}`,
+      `Travel Date: ${formatCalendarDate(travelDate)}`,
+      `Travellers: ${adults} Adults${children > 0 ? `, ${children} Children` : ''}`,
+      `Vehicle: ${pricing.selectedVehicleName} (x${pricing.vehiclesRequired})`,
+      ``,
+      `ACCOMMODATION PLAN:`,
+      ...hotelStays.map((h) => {
+        const chosen = pricing.roomBreakdown.find((r) => r.stayId === h.id);
+        return `- ${h.hotelName} (${h.location}): ${h.nights}N | ${h.checkInDate} to ${h.checkOutDate} | Room: ${chosen?.roomName || 'Standard'}`;
+      }),
+      ``,
+      `DAY-BY-DAY ITINERARY:`,
+      ...itineraryDays.map((d) => {
+        const dayActs = (selectedActivitiesByDay[d.dayNumber] || []).map((a) => a.name).join(', ');
+        return `Day ${d.dayNumber} (${formatCalendarDate(d.calendarDate)}): ${d.title}\n  Morning: ${d.morning}\n  Afternoon: ${d.afternoon}\n  Evening: ${d.evening}\n  Stay: ${d.overnightStay}${dayActs ? `\n  Added Experiences: ${dayActs}` : ''}`;
+      }),
+      ``,
+      `ESTIMATED TOTAL: ${formatINR(pricing.finalTotal)} (${formatINR(pricing.perPersonEstimate)}/person, incl. 5% GST)`,
+      packageData.isSample ? `Note: Preview itinerary draft — subject to supplier confirmation.` : '',
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${packageData.slug || packageId}-itinerary.txt`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast.success('Itinerary downloaded');
+  };
+
+  const executeProceedToBooking = async () => {
+    if (!resolved || !pricing) return;
+    const { packageData, hotelStays } = resolved;
+
+    if (travelDate < todayIso) {
+      toast.error('Please select a travel date today or later.');
+      return;
+    }
+
+    if (packageData.isSample) {
+      setReviewPlanOpen(true);
+      return;
+    }
+
+    setIsSubmittingBooking(true);
+    try {
+      const serverQuoteRes = await requestPackageQuote(packageId, {
+        travelDate,
+        adults,
+        children,
+        basePricePerPerson: packageData.pricePerPerson,
+        durationNights: packageData.actualNights,
+        hotelStays,
+        selectedRooms,
+        selectedVehicleId,
+        selectedActivities: allSelectedActivities,
+        couponCode: appliedCouponCode,
+        isSample: false,
+        clientTotal: pricing.finalTotal,
+      });
+
+      if (serverQuoteRes?.repriced) {
+        const accepted = window.confirm(
+          `The server recalculated your quote to ${formatINR(
+            serverQuoteRes.quote.finalTotal
+          )}. Do you want to continue with this updated price?`
+        );
+        if (!accepted) {
+          setIsSubmittingBooking(false);
+          return;
+        }
+      }
+
+      const draft = await createServerBookingDraft({
+        packageId,
+        packageTitle: packageData.title,
+        destination: packageData.destination,
+        travelDate,
+        durationDays: packageData.durationDays,
+        durationNights: packageData.actualNights,
+        adults,
+        children,
+        basePricePerPerson: packageData.pricePerPerson,
+        hotelStays,
+        selectedRooms,
+        selectedVehicleId,
+        selectedActivities: allSelectedActivities,
+        couponCode: appliedCouponCode,
+        isSample: false,
+        customization: {
+          tripStyle,
+          selectedRooms,
+          selectedVehicleId,
+          selectedActivitiesByDay,
+          timingRequestsByDay,
+          specialRequestsByDay,
+        },
+      });
+
+      navigate(`/booking/traveller-details?draftId=${encodeURIComponent(draft.draftId)}`);
+    } catch (err) {
+      toast.error(err?.message || 'Unable to validate quote. Please try again.');
+    } finally {
+      setIsSubmittingBooking(false);
+    }
+  };
+
+  const handleBookNow = () => {
+    if (!resolved) return;
+    if (resolved.packageData.isSample) {
+      setReviewPlanOpen(true);
+      return;
+    }
+    if (!isAuthenticated) {
+      pendingBookAfterLoginRef.current = true;
+      openLoginModal('login', {
+        stayOnPage: true,
+        onSuccess: () => {
+          if (pendingBookAfterLoginRef.current) {
+            pendingBookAfterLoginRef.current = false;
+            executeProceedToBooking();
+          }
+        },
+      });
+      return;
+    }
+    executeProceedToBooking();
+  };
+
+  const handleBackNavigation = () => {
+    if (location.state?.fromResults) {
+      navigate(-1);
+      return;
+    }
+    if (window.history.length > 1) {
+      navigate(-1);
+      return;
+    }
+    navigate('/tour-packages');
+  };
+
+  if (loading && !resolved) {
+    return (
+      <div className="voy-pd-page">
+        <div className="voy-pd-container voy-pd-state-card">
+          <div className="voy-pd-skeleton-hero" />
+          <p>Loading package details and customization options...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!resolved) {
+    return (
+      <div className="voy-pd-page">
+        <div className="voy-pd-container voy-pd-state-card">
+          <h1>Package not found</h1>
+          <p>
+            {loadError || `We could not find package "${packageId}". It may have been archived or moved.`}
+          </p>
+          <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginTop: 16 }}>
+            <button type="button" className="btn-outline-teal" onClick={() => setReloadTick((t) => t + 1)}>
+              Retry
+            </button>
+            <Link to="/tour-packages" className="btn-teal">
+              Browse Tour Packages
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const { packageData, gallery, overview, hotelStays, itineraryDays, optionalActivities, policies, faqs } =
+    resolved;
+
+  const isInternational = packageData.region === 'international';
+  const backToResultsUrl = `/trip-results?destination=${encodeURIComponent(
+    packageData.destination
+  )}&travelDate=${encodeURIComponent(travelDate)}&adults=${adults}&children=${children}&style=${encodeURIComponent(
+    tripStyle
+  )}`;
+
+  return (
+    <div className="voy-pd-page">
+      <div className="voy-pd-container">
+        <div className="voy-pd-top-nav-row">
+          <button type="button" className="voy-pd-back-link" onClick={handleBackNavigation}>
+            <ArrowLeft size={16} /> Back
+          </button>
+
+          <nav className="voy-pd-breadcrumb" aria-label="Breadcrumb">
+            <Link to="/">Home</Link>
+            <ChevronRight size={14} aria-hidden="true" />
+            <Link to="/tour-packages">Tour Packages</Link>
+            <ChevronRight size={14} aria-hidden="true" />
+            <span>{isInternational ? 'International' : 'India'}</span>
+            <ChevronRight size={14} aria-hidden="true" />
+            <Link to={backToResultsUrl}>{packageData.destination}</Link>
+            <ChevronRight size={14} aria-hidden="true" />
+            <span aria-current="page">{packageData.title}</span>
+          </nav>
+        </div>
+
+        <header className="voy-pd-header">
+          <h1 className="voy-pd-title">{packageData.title}</h1>
+          <div className="voy-pd-badges-row">
+            {(packageData.bestSellerRank <= 3 || packageData.is_trending) && (
+              <span className="voy-pd-badge is-bestseller">Bestseller</span>
+            )}
+            <span className="voy-pd-badge is-duration">
+              <Clock size={13} /> {packageData.durationDays} Days / {packageData.actualNights} Nights
+            </span>
+            <span className="voy-pd-badge is-rating">
+              <Star size={13} fill="currentColor" /> {Number(packageData.rating || 4.8).toFixed(1)}{' '}
+              ({packageData.reviewsCount || 84} reviews)
+            </span>
+            <span className="voy-pd-badge">
+              <MapPin size={13} /> {packageData.destination}, {packageData.country}
+            </span>
+            {packageData.themes?.[0] && (
+              <span className="voy-pd-badge">{packageData.themes[0]}</span>
+            )}
+          </div>
+        </header>
+
+        <PackageGallery gallery={gallery} title={packageData.title} />
+
+        <div className="voy-pd-main-grid">
+          <div className="voy-pd-left-col">
+            <div className="voy-pd-tabs-sticky">
+              <div className="voy-pd-tabs-list" role="tablist" aria-label="Package sections">
+                {TABS.map((tab, idx) => {
+                  const isActive = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      ref={(el) => {
+                        tabRefs.current[tab.id] = el;
+                      }}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      className={`voy-pd-tab-btn ${isActive ? 'is-active' : ''}`}
+                      onClick={() => handleSelectTab(tab.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'ArrowRight') {
+                          handleSelectTab(TABS[(idx + 1) % TABS.length].id);
+                        } else if (e.key === 'ArrowLeft') {
+                          handleSelectTab(TABS[(idx - 1 + TABS.length) % TABS.length].id);
+                        }
+                      }}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="voy-pd-tab-panel" role="tabpanel">
+              {activeTab === 'overview' && (
+                <PackageOverview
+                  overview={overview}
+                  itineraryDays={itineraryDays}
+                  onViewFullItinerary={() => handleSelectTab('itinerary')}
+                />
+              )}
+
+              {activeTab === 'itinerary' && (
+                <ItineraryTab
+                  itineraryDays={itineraryDays}
+                  optionalActivities={optionalActivities}
+                  selectedActivitiesByDay={selectedActivitiesByDay}
+                  timingRequestsByDay={timingRequestsByDay}
+                  specialRequestsByDay={specialRequestsByDay}
+                  totalTravellers={pricing.totalTravellers}
+                  selectedVehicleName={pricing.selectedVehicleName}
+                  onAddActivity={handleAddActivity}
+                  onRemoveActivity={handleRemoveActivity}
+                  onTimingChange={(day, val) =>
+                    setTimingRequestsByDay((p) => ({ ...p, [day]: val }))
+                  }
+                  onSpecialRequestChange={(day, val) =>
+                    setSpecialRequestsByDay((p) => ({ ...p, [day]: val }))
+                  }
+                  onResetDay={handleResetDay}
+                  onResetAllItinerary={() => {
+                    setSelectedActivitiesByDay({});
+                    setTimingRequestsByDay({});
+                    setSpecialRequestsByDay({});
+                    toast.success('Itinerary restored to default');
+                  }}
+                />
+              )}
+
+              {activeTab === 'stay-transfers' && (
+                <StayAndTransfersTab
+                  hotelStays={hotelStays}
+                  selectedRooms={selectedRooms}
+                  selectedVehicleId={selectedVehicleId}
+                  adults={adults}
+                  children={children}
+                  onSelectRoom={handleSelectRoom}
+                  onSelectVehicle={handleSelectVehicle}
+                />
+              )}
+
+              {activeTab === 'policies' && <PoliciesTab policies={policies} />}
+
+              {activeTab === 'faq' && <FaqTab faqs={faqs} />}
+            </div>
+          </div>
+
+          <div className="voy-pd-right-col">
+            <BookingSummary
+              packageData={packageData}
+              travelDate={travelDate}
+              adults={adults}
+              children={children}
+              pricing={pricing}
+              couponInput={couponInput}
+              onCouponInputChange={setCouponInput}
+              onApplyCoupon={handleApplyCoupon}
+              onRemoveCoupon={() => {
+                setAppliedCouponCode('');
+                setCouponInput('');
+              }}
+              onChangeDate={setTravelDate}
+              onChangeTravellers={(a, c) => {
+                setAdults(a);
+                setChildren(c);
+              }}
+              onResetAll={handleResetAllCustomizations}
+              onBookNow={handleBookNow}
+              onDownloadItinerary={handleDownloadItinerary}
+              isSubmittingBooking={isSubmittingBooking}
+              todayIso={todayIso}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Fixed Mobile Bottom Booking Bar */}
+      <div className="voy-pd-mobile-bar">
+        <div className="voy-pd-mobile-bar-left">
+          <strong>{formatINR(pricing.finalTotal)}</strong>
+          <button
+            type="button"
+            className="voy-pd-mobile-bd-link"
+            onClick={() => setMobileBreakdownOpen(true)}
+          >
+            {pricing.totalTravellers} {pricing.totalTravellers === 1 ? 'traveller' : 'travellers'} · View price breakdown
+          </button>
+        </div>
+        <button
+          type="button"
+          className="btn-teal voy-pd-mobile-book-btn"
+          onClick={handleBookNow}
+          disabled={isSubmittingBooking}
+        >
+          {packageData.isSample ? 'Review Trip' : 'Book Now'}
+        </button>
+      </div>
+
+      {/* Mobile Price Breakdown Bottom Sheet */}
+      {mobileBreakdownOpen && (
+        <div
+          className="voy-pd-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Booking summary and price breakdown"
+          onClick={() => setMobileBreakdownOpen(false)}
+        >
+          <div className="voy-pd-sheet-card" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="voy-pd-modal-close"
+              onClick={() => setMobileBreakdownOpen(false)}
+              aria-label="Close summary"
+            >
+              <X size={18} />
+            </button>
+            <BookingSummary
+              packageData={packageData}
+              travelDate={travelDate}
+              adults={adults}
+              children={children}
+              pricing={pricing}
+              couponInput={couponInput}
+              onCouponInputChange={setCouponInput}
+              onApplyCoupon={handleApplyCoupon}
+              onRemoveCoupon={() => {
+                setAppliedCouponCode('');
+                setCouponInput('');
+              }}
+              onChangeDate={setTravelDate}
+              onChangeTravellers={(a, c) => {
+                setAdults(a);
+                setChildren(c);
+              }}
+              onResetAll={handleResetAllCustomizations}
+              onBookNow={() => {
+                setMobileBreakdownOpen(false);
+                handleBookNow();
+              }}
+              onDownloadItinerary={handleDownloadItinerary}
+              isSubmittingBooking={isSubmittingBooking}
+              todayIso={todayIso}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Preview-Only Trip Plan Modal (never collects payment for sample fixtures) */}
+      {reviewPlanOpen && (
+        <div
+          className="voy-pd-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Review preview trip plan"
+          onClick={() => setReviewPlanOpen(false)}
+        >
+          <div className="voy-pd-modal-card voy-pd-review-modal" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="voy-pd-modal-close"
+              onClick={() => setReviewPlanOpen(false)}
+              aria-label="Close trip review"
+            >
+              <X size={18} />
+            </button>
+            <div style={{ padding: 24 }}>
+              <span className="voy-pd-sample-pill" style={{ marginBottom: 10, display: 'inline-block' }}>
+                Preview Planning Draft
+              </span>
+              <h2 style={{ fontFamily: 'var(--font-serif)', marginBottom: 8 }}>{packageData.title}</h2>
+              <p className="voy-pd-muted-meta" style={{ marginBottom: 16 }}>
+                This itinerary is a preview fixture. Payments and live reservations are disabled until supplier inventory and rates are verified. You can review your customized plan and download the full itinerary.
+              </p>
+              <div className="voy-pd-review-summary-box">
+                <div><strong>Departure:</strong> {formatCalendarDate(travelDate)}</div>
+                <div><strong>Travellers:</strong> {adults} Adults{children > 0 ? `, ${children} Children` : ''}</div>
+                <div><strong>Vehicle:</strong> {pricing.selectedVehicleName} × {pricing.vehiclesRequired}</div>
+                <div><strong>Estimated Quote:</strong> {formatINR(pricing.finalTotal)}</div>
+              </div>
+              <div style={{ display: 'flex', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
+                <button type="button" className="btn-teal" onClick={handleDownloadItinerary}>
+                  <Download size={15} /> Download Itinerary (.txt)
+                </button>
+                <button
+                  type="button"
+                  className="btn-outline-teal"
+                  onClick={() => setReviewPlanOpen(false)}
+                >
+                  <ShieldCheck size={15} /> Continue Customizing
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default PackageDetails;

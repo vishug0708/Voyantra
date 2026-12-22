@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Search,
   Heart,
@@ -67,6 +67,7 @@ const mapApiPackage = (pkg) => {
 const TourPackages = () => {
   const { isAuthenticated, user, openLoginModal } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
 
   const viewMode = searchParams.get('view') === 'all' ? 'all' : 'top12';
   const search = searchParams.get('q') || '';
@@ -406,9 +407,13 @@ const TourPackages = () => {
                         <button
                           type="button"
                           className="voy-card-action-link"
-                          onClick={(e) => {
-                            lastTriggerRef.current = e.currentTarget;
-                            setSelectedPackage(pkg);
+                          onClick={() => {
+                            const qp = new URLSearchParams({
+                              destination: pkg.destination || '',
+                            });
+                            navigate(`/package-details/${encodeURIComponent(pkg.id)}?${qp.toString()}`, {
+                              state: { fromResults: true },
+                            });
                           }}
                         >
                           <span>View details</span>

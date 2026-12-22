@@ -1293,14 +1293,30 @@ const TripResults = () => {
                         aria-label={`View details and book ${pkg.title}`}
                         onClick={(e) => {
                           if (e.target.closest('button')) return;
-                          lastTriggerRef.current = e.currentTarget;
-                          setSelectedPackage(pkg);
+                          const qp = new URLSearchParams({
+                            destination: pkg.destination || displayDestination,
+                            travelDate,
+                            adults: String(adults),
+                            children: String(children),
+                            style: style,
+                          });
+                          navigate(`/package-details/${encodeURIComponent(pkg.id)}?${qp.toString()}`, {
+                            state: { fromResults: true },
+                          });
                         }}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
-                            lastTriggerRef.current = e.currentTarget;
-                            setSelectedPackage(pkg);
+                            const qp = new URLSearchParams({
+                              destination: pkg.destination || displayDestination,
+                              travelDate,
+                              adults: String(adults),
+                              children: String(children),
+                              style: style,
+                            });
+                            navigate(`/package-details/${encodeURIComponent(pkg.id)}?${qp.toString()}`, {
+                              state: { fromResults: true },
+                            });
                           }
                         }}
                       >
@@ -1380,8 +1396,16 @@ const TripResults = () => {
                               className="voy-book-cta-btn"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                lastTriggerRef.current = e.currentTarget;
-                                setSelectedPackage(pkg);
+                                const qp = new URLSearchParams({
+                                  destination: pkg.destination || displayDestination,
+                                  travelDate,
+                                  adults: String(adults),
+                                  children: String(children),
+                                  style: style,
+                                });
+                                navigate(`/package-details/${encodeURIComponent(pkg.id)}?${qp.toString()}`, {
+                                  state: { fromResults: true },
+                                });
                               }}
                             >
                               View Details &amp; Book
