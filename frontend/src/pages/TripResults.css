@@ -1,8 +1,8 @@
 /* Scoped styles for /trip-results Find Trips Results Page */
 
 .voy-results-page {
-  --search-height: 60px;
-  --pin: calc(var(--search-height) + 12px);
+  --search-height: 62px;
+  --pin: calc(var(--search-height) + 22px);
   background-color: #faf9f6;
   min-height: 78vh;
   padding-bottom: 56px;
@@ -16,23 +16,27 @@
   padding: 0 24px;
 }
 
-/* Full-width Deep Teal Sticky Search Summary Bar */
-.voy-sticky-summary-bar {
+/* Floating Sticky White Search Card (sibling before hero) */
+.voy-floating-search-wrap {
   position: sticky;
-  top: 0;
+  top: 10px;
   z-index: 900;
   width: 100%;
-  background-color: #00484b;
-  color: #ffffff;
-  box-shadow: 0 4px 16px rgba(0, 32, 34, 0.16);
+  margin-top: 22px;
+  pointer-events: none;
 }
 
-.voy-summary-inner {
+.voy-floating-search-card {
+  pointer-events: auto;
+  background-color: #ffffff;
+  border: 1px solid #e5e2dc;
+  border-radius: 12px;
+  box-shadow: 0 10px 28px rgba(0, 38, 40, 0.14);
+  padding: 12px 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 12px 0;
   flex-wrap: wrap;
 }
 
@@ -49,18 +53,18 @@
   gap: 7px;
   font-size: 0.9rem;
   font-weight: 500;
-  color: #ffffff;
+  color: #191713;
 }
 
 .voy-summary-item svg {
-  color: #fff0c9;
+  color: #00484b;
   flex-shrink: 0;
 }
 
 .voy-summary-divider {
   width: 1px;
   height: 18px;
-  background: rgba(255, 255, 255, 0.25);
+  background: #e5e2dc;
 }
 
 .voy-summary-actions-mobile {
@@ -74,19 +78,19 @@
   align-items: center;
   gap: 7px;
   padding: 8px 16px;
-  border-radius: 7px;
-  border: 1.5px solid #ffffff;
+  border-radius: 8px;
+  border: 1.5px solid #00484b;
   background: #ffffff;
   color: #00484b;
   font-size: 0.86rem;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
-  transition: background-color 0.2s ease, transform 0.2s ease;
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 .voy-edit-search-btn:hover {
-  background: #fcfaf6;
-  transform: translateY(-1px);
+  background: #00484b;
+  color: #ffffff;
 }
 
 .voy-mobile-filter-btn-bar {
@@ -94,23 +98,26 @@
   align-items: center;
   gap: 6px;
   padding: 8px 14px;
-  border-radius: 7px;
-  border: 1.5px solid rgba(255, 255, 255, 0.75);
-  background: transparent;
-  color: #ffffff;
+  border-radius: 8px;
+  border: 1.5px solid #00484b;
+  background: #ffffff;
+  color: #00484b;
   font-size: 0.84rem;
   font-weight: 600;
   cursor: pointer;
 }
 
-/* Full-width Destination Photograph Hero */
+/* Full-width Destination Photograph Hero (starts directly below header, behind floating card) */
 .voy-destination-hero {
   position: relative;
   width: 100%;
-  height: 265px;
+  margin-top: calc((var(--search-height) + 22px) * -1);
+  padding-top: calc(var(--search-height) + 22px + 40px);
+  padding-bottom: 48px;
+  min-height: 265px;
   overflow: hidden;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   background-color: #003f46;
 }
 
@@ -768,19 +775,31 @@
 }
 
 @media (max-width: 720px) {
+  .voy-results-page {
+    --pin: calc(var(--search-height) + 12px);
+  }
+
   .voy-results-container {
     padding: 0 16px;
   }
 
-  .voy-destination-hero {
-    height: 220px;
+  .voy-floating-search-wrap {
+    top: 0;
+    margin-top: 12px;
   }
 
-  .voy-summary-inner {
+  .voy-floating-search-card {
     flex-direction: column;
     align-items: stretch;
     gap: 10px;
-    padding: 10px 0;
+    padding: 10px 14px;
+  }
+
+  .voy-destination-hero {
+    margin-top: calc((var(--search-height) + 12px) * -1);
+    padding-top: calc(var(--search-height) + 12px + 24px);
+    padding-bottom: 36px;
+    min-height: 220px;
   }
 
   .voy-summary-items {

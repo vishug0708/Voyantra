@@ -898,12 +898,8 @@ const TripResults = () => {
     isQatar ||
     packages.some((p) => p.region === 'international');
 
-  const guestSummary = useMemo(() => {
-    const parts = [`${adults} Adult${adults === 1 ? '' : 's'}`];
-    if (children > 0) parts.push(`${children} Child${children === 1 ? '' : 'ren'}`);
-    if (infants > 0) parts.push(`${infants} Infant${infants === 1 ? '' : 's'}`);
-    return parts.join(', ');
-  }, [adults, children, infants]);
+  const totalTravellers = adults + children + infants;
+  const guestSummary = `${totalTravellers} ${totalTravellers === 1 ? 'Traveller' : 'Travellers'}`;
 
   const PAGE_SIZE = 12;
   const totalPages = Math.max(1, Math.ceil(filteredAndSorted.length / PAGE_SIZE));
@@ -958,52 +954,54 @@ const TripResults = () => {
 
   return (
     <div className="voy-results-page" ref={pageRootRef}>
-      {/* 1. Full-Width Deep Teal Sticky Search Summary Bar */}
-      <div className="voy-sticky-summary-bar" ref={stickyBarRef}>
-        <div className="voy-results-container voy-summary-inner">
-          <div className="voy-summary-items">
-            <span className="voy-summary-item">
-              <MapPin size={16} aria-hidden="true" />
-              <span>{locationLabel}</span>
-            </span>
-            <span className="voy-summary-divider" aria-hidden="true" />
-            <span className="voy-summary-item">
-              <Calendar size={16} aria-hidden="true" />
-              <span>{formatDisplayDate(travelDate)}</span>
-            </span>
-            <span className="voy-summary-divider" aria-hidden="true" />
-            <span className="voy-summary-item">
-              <Users size={16} aria-hidden="true" />
-              <span>{guestSummary}</span>
-            </span>
-            <span className="voy-summary-divider" aria-hidden="true" />
-            <span className="voy-summary-item">
-              <Heart size={16} aria-hidden="true" />
-              <span>{style}</span>
-            </span>
-          </div>
+      {/* 1. Floating Sticky White Search Card (sibling before hero) */}
+      <div className="voy-floating-search-wrap">
+        <div className="voy-results-container">
+          <div className="voy-floating-search-card" ref={stickyBarRef}>
+            <div className="voy-summary-items">
+              <span className="voy-summary-item">
+                <MapPin size={16} aria-hidden="true" />
+                <span>{locationLabel}</span>
+              </span>
+              <span className="voy-summary-divider" aria-hidden="true" />
+              <span className="voy-summary-item">
+                <Calendar size={16} aria-hidden="true" />
+                <span>{formatDisplayDate(travelDate)}</span>
+              </span>
+              <span className="voy-summary-divider" aria-hidden="true" />
+              <span className="voy-summary-item">
+                <Users size={16} aria-hidden="true" />
+                <span>{guestSummary}</span>
+              </span>
+              <span className="voy-summary-divider" aria-hidden="true" />
+              <span className="voy-summary-item">
+                <Heart size={16} aria-hidden="true" />
+                <span>{style}</span>
+              </span>
+            </div>
 
-          <div className="voy-summary-actions-mobile">
-            <button
-              type="button"
-              className="voy-mobile-filter-btn-bar"
-              onClick={(e) => {
-                lastTriggerRef.current = e.currentTarget;
-                setMobileFilterOpen(true);
-              }}
-            >
-              <SlidersHorizontal size={15} aria-hidden="true" />
-              <span>Filters</span>
-            </button>
+            <div className="voy-summary-actions-mobile">
+              <button
+                type="button"
+                className="voy-mobile-filter-btn-bar"
+                onClick={(e) => {
+                  lastTriggerRef.current = e.currentTarget;
+                  setMobileFilterOpen(true);
+                }}
+              >
+                <SlidersHorizontal size={15} aria-hidden="true" />
+                <span>Filters</span>
+              </button>
 
-            <button
-              type="button"
-              className="voy-edit-search-btn"
-              onClick={(e) => openEditSearch(e.currentTarget)}
-            >
-              <Pencil size={14} aria-hidden="true" />
-              <span>Edit Search</span>
-            </button>
+              <button
+                type="button"
+                className="voy-edit-search-btn"
+                onClick={(e) => openEditSearch(e.currentTarget)}
+              >
+                <Pencil size={14} aria-hidden="true" />
+                <span>Edit Search</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
