@@ -3,7 +3,7 @@ import * as bookingService from '../services/bookingService.js';
 export const listBookings = async (req, res, next) => {
   try {
     const { status = 'all', search = '' } = req.query;
-    const data = await bookingService.getTravellerBookings({
+    const data = await bookingService.getUserBookings({
       userId: req.user.id,
       status,
       search,

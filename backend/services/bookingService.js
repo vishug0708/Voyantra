@@ -53,7 +53,7 @@ const findOwnedBooking = async (userId, bookingIdOrCode) => {
   return rows[0];
 };
 
-export const getTravellerBookings = async ({ userId, status = 'all', search = '' }) => {
+export const getUserBookings = async ({ userId, status = 'all', search = '' }) => {
   const [allRows] = await pool.query(
     `SELECT id, booking_code, package_id, package_title_snapshot, package_slug_snapshot,
             package_image_snapshot, destination_snapshot, agency_name_snapshot,
@@ -423,7 +423,7 @@ export const generateBookingVoucherPdf = async ({ userId, bookingIdOrCode }) => 
 };
 
 export default {
-  getTravellerBookings,
+  getUserBookings,
   getBookingDetails,
   getBookingRefund,
   cancelBooking,

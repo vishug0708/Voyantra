@@ -12,7 +12,7 @@ import {
 
 const router = express.Router();
 
-router.use(authenticate, authorizeRoles('traveller', 'admin'));
+router.use(authenticate, authorizeRoles('user', 'super_admin'));
 
 router.get('/', listBookings);
 router.get('/:bookingId', getBookingById);
