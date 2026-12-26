@@ -335,6 +335,38 @@ function AppShell() {
                   </ProtectedRoute>
                 }
               />
+              <Route
+                path="/booking/documents"
+                element={
+                  <ProtectedRoute allowedRoles={['user', 'super_admin']}>
+                    <TravellerDetails />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/booking/review"
+                element={
+                  <ProtectedRoute allowedRoles={['user', 'super_admin']}>
+                    <TravellerDetails />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/booking/payment"
+                element={
+                  <ProtectedRoute allowedRoles={['user', 'super_admin']}>
+                    <TravellerDetails />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/booking/confirmation"
+                element={
+                  <ProtectedRoute allowedRoles={['user', 'super_admin']}>
+                    <TravellerDetails />
+                  </ProtectedRoute>
+                }
+              />
               <Route path="/tour-packages" element={<TourPackages />} />
               <Route path="/tour-packages/:slug" element={<TourPackages />} />
               <Route path="/destinations" element={<Destinations />} />

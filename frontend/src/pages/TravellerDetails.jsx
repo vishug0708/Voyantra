@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
   AlertCircle,
@@ -193,18 +193,74 @@ const DOC_TYPE_LABELS = {
   sample_document: 'Uploaded Document',
 };
 
+const STEP_ROUTES = {
+  1: '/booking/traveller-details',
+  2: '/booking/documents',
+  3: '/booking/review',
+  4: '/booking/payment',
+};
+
+const ROUTE_TO_STEP = {
+  '/booking/traveller-details': 1,
+  '/booking/documents': 2,
+  '/booking/review': 3,
+  '/booking/payment': 4,
+};
+
+const DRAFT_STORAGE_KEY = 'voyantra_active_booking_draft_id';
+
 const TravellerDetails = () => {
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const draftId = searchParams.get('draftId') || '';
+  const queryDraftId = searchParams.get('draftId') || '';
+  const [draftId] = useState(() => {
+    const resolvedId =
+      queryDraftId ||
+      location.state?.draftId ||
+      (() => {
+        try {
+          return sessionStorage.getItem(DRAFT_STORAGE_KEY) || '';
+        } catch {
+          return '';
+        }
+      })();
+    if (resolvedId) {
+      try {
+        sessionStorage.setItem(DRAFT_STORAGE_KEY, resolvedId);
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+    return resolvedId;
+  });
+
+  useEffect(() => {
+    if (queryDraftId) {
+      navigate(location.pathname, { replace: true });
+    }
+  }, [queryDraftId, location.pathname, navigate]);
 
   const [draft, setDraft] = useState(null);
   const [loading, setLoading] = useState(() => Boolean(draftId));
   const [error, setError] = useState(() =>
-    draftId ? '' : 'Missing booking draft reference. Please start from a package details page.'
+    draftId ? '' : 'No active booking session found. Please start from a package details page.'
   );
-  const [step, setStep] = useState(1);
+  const [fallbackStep, setFallbackStep] = useState(1);
+  const step = ROUTE_TO_STEP[location.pathname] || fallbackStep;
+
+  const goToStep = useCallback(
+    (nextStep) => {
+      const clamped = Math.min(4, Math.max(1, Number(nextStep || 1)));
+      setFallbackStep(clamped);
+      const targetRoute = STEP_ROUTES[clamped];
+      if (targetRoute && location.pathname !== targetRoute) {
+        navigate(targetRoute);
+      }
+    },
+    [location.pathname, navigate]
+  );
   const [travellers, setTravellers] = useState([]);
   const [dobErrors, setDobErrors] = useState({});
   const [savingTravellers, setSavingTravellers] = useState(false);
@@ -237,12 +293,17 @@ const TravellerDetails = () => {
           durationNights: data.duration_nights || data.durationNights,
           totalAmount: data.quote?.finalTotal || 0,
         });
+        if (location.pathname !== '/booking/confirmation') {
+          navigate('/booking/confirmation', { replace: true });
+        }
       } else if (!keepStep) {
-        const nextStep = Number(data?.current_step || data?.currentStep || 1);
-        setStep(Math.min(4, Math.max(1, nextStep)));
+        const maxAllowed = Math.min(4, Math.max(1, Number(data?.current_step || data?.currentStep || 1)));
+        const routeStep = ROUTE_TO_STEP[location.pathname];
+        const target = routeStep && routeStep <= maxAllowed ? routeStep : maxAllowed;
+        goToStep(target);
       }
     },
-    [user]
+    [user, location.pathname, navigate, goToStep]
   );
 
   useEffect(() => {
@@ -317,7 +378,7 @@ const TravellerDetails = () => {
       const updated = await saveCheckoutTravellers(draftId, travellers);
       setDraft((prev) => (prev ? { ...prev, travellers: updated?.travellers || travellers, current_step: updated?.currentStep || 2 } : prev));
       setTravellers(buildInitialTravellers({ ...draft, travellers: updated?.travellers || travellers }, user));
-      setStep(2);
+      goToStep(2);
       toast.success('Traveller details saved.');
     } catch (err) {
       toast.error(err?.message || 'Unable to save traveller details.');
@@ -413,12 +474,12 @@ const TravellerDetails = () => {
       }
       toast.success(`Uploaded successfully for Traveller ${travellerIndex + 1}.`);
     } catch (err) {
-      const msg = err?.message || 'Document upload failed.';
+      const friendlyMsg = 'Upload unsuccessful. Please try again.';
       setUploadState((prev) => ({
         ...prev,
-        [key]: { ...(prev[key] || {}), status: 'UPLOAD_FAILED', progress: 0, error: msg },
+        [key]: { ...(prev[key] || {}), status: 'UPLOAD_FAILED', progress: 0, error: friendlyMsg },
       }));
-      toast.error(msg);
+      toast.error(err?.response?.status === 401 ? 'Your session expired. Please log in again.' : friendlyMsg);
     }
   };
 
@@ -497,7 +558,7 @@ const TravellerDetails = () => {
             }
           : prev
       );
-      setStep(4);
+      goToStep(4);
     } catch (err) {
       toast.error(err?.message || 'Unable to record policy acceptance.');
     }
@@ -518,6 +579,7 @@ const TravellerDetails = () => {
         setConfirmedBooking(verified);
         toast.success('Payment verified! Your booking is confirmed.');
         setPaymentProcessing(false);
+        navigate('/booking/confirmation', { replace: true });
         return;
       }
 
@@ -544,6 +606,7 @@ const TravellerDetails = () => {
             const verified = await verifyRazorpayPayment(draftId, response);
             setConfirmedBooking(verified);
             toast.success('100% Payment verified! Booking confirmed.');
+            navigate('/booking/confirmation', { replace: true });
           } catch (verifyErr) {
             setPaymentError(
               verifyErr?.message ||
@@ -731,7 +794,7 @@ const TravellerDetails = () => {
                 className={`voy-co-step ${isActive ? 'is-active' : ''} ${isDone ? 'is-done' : ''} ${
                   canClick ? 'is-clickable' : ''
                 }`}
-                onClick={() => canClick && setStep(s.id)}
+                onClick={() => canClick && goToStep(s.id)}
                 disabled={!canClick}
               >
                 <span className="voy-co-step-num">{isDone ? '✓' : s.id}</span>
@@ -1053,10 +1116,10 @@ const TravellerDetails = () => {
                                   {isUploaded
                                     ? 'Uploaded successfully'
                                     : isUploading
-                                    ? 'UPLOADING'
+                                    ? 'Uploading...'
                                     : isFailed
-                                    ? 'UPLOAD_FAILED'
-                                    : 'NOT_UPLOADED'}
+                                    ? 'Upload unsuccessful'
+                                    : 'Pending upload'}
                                 </span>
 
                                 {isFailed && uState?.lastFile && (
@@ -1105,14 +1168,14 @@ const TravellerDetails = () => {
                 })}
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 14 }}>
-                  <button type="button" className="btn-outline-teal" onClick={() => setStep(1)}>
+                  <button type="button" className="btn-outline-teal" onClick={() => goToStep(1)}>
                     <ArrowLeft size={15} /> Back to Travellers
                   </button>
                   <button
                     type="button"
                     className="btn-teal"
                     disabled={!allDocumentsUploaded}
-                    onClick={() => setStep(3)}
+                    onClick={() => goToStep(3)}
                   >
                     Continue to Review <ArrowRight size={16} />
                   </button>
@@ -1198,7 +1261,7 @@ const TravellerDetails = () => {
                 </label>
 
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <button type="button" className="btn-outline-teal" onClick={() => setStep(2)}>
+                  <button type="button" className="btn-outline-teal" onClick={() => goToStep(2)}>
                     <ArrowLeft size={15} /> Back to Documents
                   </button>
                   <button type="button" className="btn-teal" onClick={handleProceedToPaymentStep}>
@@ -1261,7 +1324,7 @@ const TravellerDetails = () => {
                 )}
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-                  <button type="button" className="btn-outline-teal" onClick={() => setStep(3)}>
+                  <button type="button" className="btn-outline-teal" onClick={() => goToStep(3)}>
                     <ArrowLeft size={15} /> Back to Review
                   </button>
                   <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>

@@ -450,15 +450,22 @@ const MyBookings = () => {
                       ) && (
                         <>
                           {booking.draftId ? (
-                            <Link
-                              to={`/booking/traveller-details?draftId=${encodeURIComponent(
-                                booking.draftId
-                              )}`}
+                            <button
+                              type="button"
                               className="btn-teal booking-action-btn"
+                              onClick={() => {
+                                try {
+                                  sessionStorage.setItem('voyantra_active_booking_draft_id', booking.draftId);
+                                  sessionStorage.removeItem('voyantra_last_confirmed_booking_code');
+                                } catch {
+                                  // Ignore storage errors
+                                }
+                                navigate('/booking/traveller-details');
+                              }}
                             >
                               <span>Resume booking</span>
                               <ArrowRight size={15} />
-                            </Link>
+                            </button>
                           ) : (
                             <Link
                               to={`/my-bookings/${booking.bookingCode}`}

@@ -518,7 +518,13 @@ const PackageDetails = () => {
         },
       });
 
-      navigate(`/booking/traveller-details?draftId=${encodeURIComponent(draft.draftId)}`);
+      try {
+        sessionStorage.setItem('voyantra_active_booking_draft_id', draft.draftId);
+        sessionStorage.removeItem('voyantra_last_confirmed_booking_code');
+      } catch {
+        // Ignore storage quota errors
+      }
+      navigate('/booking/traveller-details');
     } catch (err) {
       if (err?.status === 401 || err?.response?.status === 401) {
         pendingBookAfterLoginRef.current = true;

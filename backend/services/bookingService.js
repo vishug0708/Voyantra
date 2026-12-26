@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import axios from 'axios';
 import PDFDocument from 'pdfkit';
+import { v2 as cloudinary } from 'cloudinary';
 import mongoose, {
   Booking,
   BookingQuote,
@@ -151,10 +152,15 @@ const inspectFileBufferSecurity = (buffer, originalName) => {
   return 'image/jpeg';
 };
 
+const cleanEnvSecret = (val) =>
+  String(val || '')
+    .trim()
+    .replace(/^['"]|['"]$/g, '');
+
 const uploadBufferToCloudinaryPrivate = async ({ buffer, mimeType, folder, publicId }) => {
-  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
-  const apiKey = process.env.CLOUDINARY_API_KEY;
-  const apiSecret = process.env.CLOUDINARY_API_SECRET;
+  const cloudName = cleanEnvSecret(process.env.CLOUDINARY_CLOUD_NAME);
+  const apiKey = cleanEnvSecret(process.env.CLOUDINARY_API_KEY);
+  const apiSecret = cleanEnvSecret(process.env.CLOUDINARY_API_SECRET);
 
   if (!cloudName || !apiKey || !apiSecret) {
     return {
@@ -166,49 +172,80 @@ const uploadBufferToCloudinaryPrivate = async ({ buffer, mimeType, folder, publi
     };
   }
 
-  const timestamp = Math.floor(Date.now() / 1000);
   const resourceType = mimeType === 'application/pdf' ? 'raw' : 'image';
-  const paramsToSign = `folder=${folder}&public_id=${publicId}&timestamp=${timestamp}&type=authenticated${apiSecret}`;
-  const signature = crypto.createHash('sha1').update(paramsToSign).digest('hex');
+  cloudinary.config({
+    cloud_name: cloudName,
+    api_key: apiKey,
+    api_secret: apiSecret,
+    secure: true,
+  });
 
-  const form = new FormData();
-  form.append('file', new Blob([buffer], { type: mimeType }), `${publicId}`);
-  form.append('api_key', apiKey);
-  form.append('timestamp', String(timestamp));
-  form.append('folder', folder);
-  form.append('public_id', publicId);
-  form.append('type', 'authenticated');
-  form.append('signature', signature);
+  try {
+    const result = await new Promise((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream(
+        {
+          folder,
+          public_id: publicId,
+          resource_type: resourceType,
+          type: 'authenticated',
+          overwrite: true,
+        },
+        (error, uploadResult) => {
+          if (error) return reject(error);
+          return resolve(uploadResult);
+        }
+      );
+      stream.end(buffer);
+    });
 
-  const res = await axios.post(
-    `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/${resourceType}/upload`,
-    form,
-    { timeout: 20000 }
-  );
-
-  return {
-    storageMode: 'cloudinary_authenticated',
-    publicId: res.data.public_id,
-    version: res.data.version,
-    resourceType,
-    accessMode: 'authenticated',
-    bytes: res.data.bytes,
-    format: res.data.format,
-  };
+    return {
+      storageMode: 'cloudinary_authenticated',
+      publicId: result.public_id,
+      version: result.version,
+      resourceType,
+      accessMode: 'authenticated',
+      bytes: result.bytes,
+      format: result.format,
+    };
+  } catch (err) {
+    const httpCode = Number(err?.http_code || err?.response?.status || 502);
+    const isAuthErr = httpCode === 401 || httpCode === 403;
+    console.error('[CloudinaryUploadError]', {
+      service: 'cloudinary',
+      category: isAuthErr ? 'cloudinary_authentication_failed' : 'cloudinary_upload_failed',
+      httpCode,
+      cloudNameConfigured: Boolean(cloudName),
+      apiKeyConfigured: Boolean(apiKey),
+      apiSecretConfigured: Boolean(apiSecret),
+      message: String(err?.message || 'Cloudinary upload error'),
+    });
+    throw new AppError(
+      'Unable to store document securely right now. Please try again shortly.',
+      502
+    );
+  }
 };
 
 export const generateSignedCloudinaryDownloadUrl = ({ publicId, resourceType = 'image' }) => {
-  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
-  const apiKey = process.env.CLOUDINARY_API_KEY;
-  const apiSecret = process.env.CLOUDINARY_API_SECRET;
+  const cloudName = cleanEnvSecret(process.env.CLOUDINARY_CLOUD_NAME);
+  const apiKey = cleanEnvSecret(process.env.CLOUDINARY_API_KEY);
+  const apiSecret = cleanEnvSecret(process.env.CLOUDINARY_API_SECRET);
   if (!cloudName || !apiKey || !apiSecret || !publicId) return null;
 
-  const expiresAt = Math.floor(Date.now() / 1000) + 300; // 5-minute short-lived access
-  const format = publicId.includes('.') ? publicId.split('.').pop() : resourceType === 'raw' ? 'pdf' : 'jpg';
-  const toSign = `expires_at=${expiresAt}&public_id=${publicId}&type=authenticated${apiSecret}`;
-  const signature = crypto.createHash('sha1').update(toSign).digest('hex');
+  cloudinary.config({
+    cloud_name: cloudName,
+    api_key: apiKey,
+    api_secret: apiSecret,
+    secure: true,
+  });
 
-  return `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/${resourceType}/download?public_id=${encodeURIComponent(publicId)}&type=authenticated&format=${encodeURIComponent(format)}&expires_at=${expiresAt}&api_key=${encodeURIComponent(apiKey)}&signature=${signature}`;
+  const expiresAt = Math.floor(Date.now() / 1000) + 300;
+  const format = publicId.includes('.') ? publicId.split('.').pop() : resourceType === 'raw' ? 'pdf' : 'jpg';
+  return cloudinary.utils.private_download_url(publicId, format, {
+    resource_type: resourceType,
+    type: 'authenticated',
+    expires_at: expiresAt,
+  });
 };
 
 const formatBookingSummary = (doc) => {
@@ -770,9 +807,9 @@ export const verifyRazorpayPaymentAndConfirm = async ({
   }
 
   const isTestBooking = Boolean(draft.isTestBooking || draft.isSample || bookingMode === 'test');
-  const codePrefix = isTestBooking ? 'VOY-TEST-' : 'VOY-';
-  const bookingCode =
-    draft.bookingCode || `${codePrefix}${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+  const bookingYear = new Date().getFullYear();
+  const bookingSeq = crypto.randomInt(100000, 999999);
+  const bookingCode = draft.bookingCode || `VOY-${bookingYear}-${bookingSeq}`;
   const fullAmount = Math.round(Number(draft.totalAmount));
   const lead = draft.travellers?.[0] || {};
 

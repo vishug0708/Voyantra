@@ -269,7 +269,10 @@ test('Phase 3 Sample Docs: ALLOW_SAMPLE_DOCUMENTS=true accepts ordinary JPG/WEBP
     isSample: true,
     endDate: '2027-01-03',
     currentStep: 2,
-    travellers: [{ age: 25, fullName: 'Aarav Sharma' }],
+    travellers: [
+      { age: 25, fullName: 'Aarav Sharma' },
+      { age: 23, fullName: 'Riya Sharma' },
+    ],
     documents: [],
     save: async function () {
       return this;
@@ -281,14 +284,14 @@ test('Phase 3 Sample Docs: ALLOW_SAMPLE_DOCUMENTS=true accepts ordinary JPG/WEBP
     process.env.BOOKING_MODE = 'test';
     process.env.ALLOW_SAMPLE_DOCUMENTS = 'true';
 
-    const res = await bookingService.uploadCheckoutDocument({
+    const res1 = await bookingService.uploadCheckoutDocument({
       userId: '1',
       draftId: 'vq_sample_doc_1',
       travellerIndex: 0,
       docType: 'sample_document',
       side: 'front',
       file: {
-        originalname: 'landscape-photo.webp',
+        originalname: 'landscape-1.webp',
         mimetype: 'image/webp',
         size: webpBuf.length,
         buffer: webpBuf,
@@ -296,11 +299,29 @@ test('Phase 3 Sample Docs: ALLOW_SAMPLE_DOCUMENTS=true accepts ordinary JPG/WEBP
       metadata: {},
     });
 
-    assert.equal(res.document.uploadStatus, 'UPLOADED');
-    assert.equal(res.document.isSampleDocument, true);
-    assert.equal(res.document.identityVerified, false);
-    assert.equal(res.allDocumentsComplete, true);
-    assert.equal(res.currentStep, 3);
+    assert.equal(res1.document.uploadStatus, 'UPLOADED');
+    assert.equal(res1.document.isSampleDocument, true);
+    assert.equal(res1.document.identityVerified, false);
+    assert.equal(res1.allDocumentsComplete, false);
+
+    const res2 = await bookingService.uploadCheckoutDocument({
+      userId: '1',
+      draftId: 'vq_sample_doc_1',
+      travellerIndex: 1,
+      docType: 'sample_document',
+      side: 'front',
+      file: {
+        originalname: 'landscape-2.webp',
+        mimetype: 'image/webp',
+        size: webpBuf.length,
+        buffer: webpBuf,
+      },
+      metadata: {},
+    });
+
+    assert.equal(res2.document.uploadStatus, 'UPLOADED');
+    assert.equal(res2.allDocumentsComplete, true);
+    assert.equal(res2.currentStep, 3);
 
     // Production mode must reject sample documents and never mark them complete
     process.env.BOOKING_MODE = 'production';
@@ -431,7 +452,7 @@ test('Phase 3: verifyRazorpayPaymentAndConfirm verifies 100% full-payment HMAC s
       razorpaySignature: validSig,
     });
     assert.equal(first.status, 'CONFIRMED');
-    assert.ok(first.bookingCode);
+    assert.match(first.bookingCode, /^VOY-\d{4}-\d{6}$/);
 
     const second = await bookingService.verifyRazorpayPaymentAndConfirm({
       userId: 'u-1',
@@ -716,7 +737,10 @@ test('Phase 3 Sample Docs: ALLOW_SAMPLE_DOCUMENTS=true accepts ordinary JPG/WEBP
     isSample: true,
     endDate: '2027-01-03',
     currentStep: 2,
-    travellers: [{ age: 25, fullName: 'Aarav Sharma' }],
+    travellers: [
+      { age: 25, fullName: 'Aarav Sharma' },
+      { age: 23, fullName: 'Riya Sharma' },
+    ],
     documents: [],
     save: async function () {
       return this;
@@ -728,14 +752,14 @@ test('Phase 3 Sample Docs: ALLOW_SAMPLE_DOCUMENTS=true accepts ordinary JPG/WEBP
     process.env.BOOKING_MODE = 'test';
     process.env.ALLOW_SAMPLE_DOCUMENTS = 'true';
 
-    const res = await bookingService.uploadCheckoutDocument({
+    const res1 = await bookingService.uploadCheckoutDocument({
       userId: '1',
       draftId: 'vq_sample_doc_1',
       travellerIndex: 0,
       docType: 'sample_document',
       side: 'front',
       file: {
-        originalname: 'landscape-photo.webp',
+        originalname: 'landscape-1.webp',
         mimetype: 'image/webp',
         size: webpBuf.length,
         buffer: webpBuf,
@@ -743,11 +767,29 @@ test('Phase 3 Sample Docs: ALLOW_SAMPLE_DOCUMENTS=true accepts ordinary JPG/WEBP
       metadata: {},
     });
 
-    assert.equal(res.document.uploadStatus, 'UPLOADED');
-    assert.equal(res.document.isSampleDocument, true);
-    assert.equal(res.document.identityVerified, false);
-    assert.equal(res.allDocumentsComplete, true);
-    assert.equal(res.currentStep, 3);
+    assert.equal(res1.document.uploadStatus, 'UPLOADED');
+    assert.equal(res1.document.isSampleDocument, true);
+    assert.equal(res1.document.identityVerified, false);
+    assert.equal(res1.allDocumentsComplete, false);
+
+    const res2 = await bookingService.uploadCheckoutDocument({
+      userId: '1',
+      draftId: 'vq_sample_doc_1',
+      travellerIndex: 1,
+      docType: 'sample_document',
+      side: 'front',
+      file: {
+        originalname: 'landscape-2.webp',
+        mimetype: 'image/webp',
+        size: webpBuf.length,
+        buffer: webpBuf,
+      },
+      metadata: {},
+    });
+
+    assert.equal(res2.document.uploadStatus, 'UPLOADED');
+    assert.equal(res2.allDocumentsComplete, true);
+    assert.equal(res2.currentStep, 3);
 
     // Production mode must reject sample documents and never mark them complete
     process.env.BOOKING_MODE = 'production';
@@ -1063,7 +1105,10 @@ test('Phase 3 Sample Docs: ALLOW_SAMPLE_DOCUMENTS=true accepts ordinary JPG/WEBP
     isSample: true,
     endDate: '2027-01-03',
     currentStep: 2,
-    travellers: [{ age: 25, fullName: 'Aarav Sharma' }],
+    travellers: [
+      { age: 25, fullName: 'Aarav Sharma' },
+      { age: 23, fullName: 'Riya Sharma' },
+    ],
     documents: [],
     save: async function () {
       return this;
@@ -1075,14 +1120,14 @@ test('Phase 3 Sample Docs: ALLOW_SAMPLE_DOCUMENTS=true accepts ordinary JPG/WEBP
     process.env.BOOKING_MODE = 'test';
     process.env.ALLOW_SAMPLE_DOCUMENTS = 'true';
 
-    const res = await bookingService.uploadCheckoutDocument({
+    const res1 = await bookingService.uploadCheckoutDocument({
       userId: '1',
       draftId: 'vq_sample_doc_1',
       travellerIndex: 0,
       docType: 'sample_document',
       side: 'front',
       file: {
-        originalname: 'landscape-photo.webp',
+        originalname: 'landscape-1.webp',
         mimetype: 'image/webp',
         size: webpBuf.length,
         buffer: webpBuf,
@@ -1090,11 +1135,29 @@ test('Phase 3 Sample Docs: ALLOW_SAMPLE_DOCUMENTS=true accepts ordinary JPG/WEBP
       metadata: {},
     });
 
-    assert.equal(res.document.uploadStatus, 'UPLOADED');
-    assert.equal(res.document.isSampleDocument, true);
-    assert.equal(res.document.identityVerified, false);
-    assert.equal(res.allDocumentsComplete, true);
-    assert.equal(res.currentStep, 3);
+    assert.equal(res1.document.uploadStatus, 'UPLOADED');
+    assert.equal(res1.document.isSampleDocument, true);
+    assert.equal(res1.document.identityVerified, false);
+    assert.equal(res1.allDocumentsComplete, false);
+
+    const res2 = await bookingService.uploadCheckoutDocument({
+      userId: '1',
+      draftId: 'vq_sample_doc_1',
+      travellerIndex: 1,
+      docType: 'sample_document',
+      side: 'front',
+      file: {
+        originalname: 'landscape-2.webp',
+        mimetype: 'image/webp',
+        size: webpBuf.length,
+        buffer: webpBuf,
+      },
+      metadata: {},
+    });
+
+    assert.equal(res2.document.uploadStatus, 'UPLOADED');
+    assert.equal(res2.allDocumentsComplete, true);
+    assert.equal(res2.currentStep, 3);
 
     // Production mode must reject sample documents and never mark them complete
     process.env.BOOKING_MODE = 'production';
