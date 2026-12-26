@@ -366,7 +366,25 @@ const MyBookings = () => {
                   </div>
 
                   <div className="booking-card-info">
-                    <h2 className="booking-card-title">{booking.packageTitle}</h2>
+                    <h2 className="booking-card-title">
+                      {booking.packageTitle}
+                      {(booking.isTestBooking || String(booking.bookingCode || '').startsWith('VOY-TEST-')) && (
+                        <span
+                          style={{
+                            marginLeft: 8,
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            padding: '2px 8px',
+                            borderRadius: 999,
+                            background: '#fff4df',
+                            color: '#a16207',
+                            verticalAlign: 'middle',
+                          }}
+                        >
+                          Sandbox Test Booking
+                        </span>
+                      )}
+                    </h2>
 
                     <div className="booking-meta-list">
                       <span className="booking-meta-item">

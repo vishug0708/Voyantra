@@ -403,6 +403,19 @@ const TravellerDetails = () => {
     setPaymentError('');
     try {
       const orderData = await createRazorpayOrder(draftId);
+
+      if (orderData?.isSandboxMock) {
+        const verified = await verifyRazorpayPayment(draftId, {
+          razorpay_order_id: orderData.orderId,
+          razorpay_payment_id: `pay_test_${Date.now()}`,
+          razorpay_signature: 'sandbox_test_signature',
+        });
+        setConfirmedBooking(verified);
+        toast.success('Sandbox Test Payment verified! Test booking confirmed.');
+        setPaymentProcessing(false);
+        return;
+      }
+
       const loaded = await loadRazorpayCheckoutScript();
       if (!loaded || !window.Razorpay) {
         throw new Error('Unable to load Razorpay payment gateway. Please check your connection and retry.');
@@ -534,7 +547,9 @@ const TravellerDetails = () => {
               <CheckCircle2 size={32} />
               <div>
                 <div style={{ fontSize: '0.82rem', fontWeight: 700, textTransform: 'uppercase' }}>
-                  100% Full Payment Received · Booking Confirmed
+                  {(draft.is_test_booking || draft.is_sample || String(confirmedBooking.bookingCode || '').startsWith('VOY-TEST-'))
+                    ? 'Sandbox Test Payment Received · Test Booking Confirmed'
+                    : '100% Full Payment Received · Booking Confirmed'}
                 </div>
                 <h1 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.9rem', color: '#171717', margin: 0 }}>
                   {confirmedBooking.packageTitle || draft.package_title}

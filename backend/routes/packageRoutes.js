@@ -2,6 +2,8 @@ import express from 'express';
 import { authenticate, optionalAuth } from '../middleware/authMiddleware.js';
 import { authorizeRoles } from '../middleware/roleMiddleware.js';
 import {
+  getCheckoutConfig,
+  downloadPackageItineraryPdf,
   getPackageDetails,
   quotePackageCustomization,
   getPackageCustomization,
@@ -12,7 +14,9 @@ import {
 
 const router = express.Router();
 
+router.get('/checkout-config', optionalAuth, getCheckoutConfig);
 router.get('/:packageId', optionalAuth, getPackageDetails);
+router.post('/:packageId/itinerary-pdf', optionalAuth, downloadPackageItineraryPdf);
 router.post('/:packageId/quote', optionalAuth, quotePackageCustomization);
 router.get(
   '/:packageId/customization',

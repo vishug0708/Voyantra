@@ -26,11 +26,13 @@ const BookingSummary = ({
   onBookNow,
   onDownloadItinerary,
   isSubmittingBooking = false,
+  allowPreviewTestCheckout = false,
   todayIso,
 }) => {
   const [editingDate, setEditingDate] = useState(false);
   const [editingTravellers, setEditingTravellers] = useState(false);
   const [showBreakdown, setShowBreakdown] = useState(true);
+  const isBookable = !packageData.isSample || allowPreviewTestCheckout;
 
   return (
     <aside className="voy-pd-summary-card" aria-label="Booking summary">
@@ -43,7 +45,9 @@ const BookingSummary = ({
           </div>
         </div>
         {packageData.isSample && (
-          <span className="voy-pd-sample-pill">Preview Plan</span>
+          <span className="voy-pd-sample-pill">
+            {allowPreviewTestCheckout ? 'Sandbox Test Mode' : 'Preview Plan'}
+          </span>
         )}
       </div>
 
@@ -230,9 +234,9 @@ const BookingSummary = ({
         <strong>{formatINR(pricing.finalTotal)}</strong>
       </div>
 
-      {!packageData.isSample && pricing.bookingAdvance > 0 && (
+      {isBookable && (
         <p className="voy-pd-advance-note">
-          20% advance at checkout: <strong>{formatINR(pricing.bookingAdvance)}</strong>
+          100% full payment at checkout: <strong>{formatINR(pricing.finalTotal)}</strong>
         </p>
       )}
 
@@ -245,9 +249,9 @@ const BookingSummary = ({
         >
           {isSubmittingBooking
             ? 'Validating Quote...'
-            : packageData.isSample
-              ? 'Review Trip Plan'
-              : 'Book Now'}
+            : isBookable
+              ? 'Book Now'
+              : 'Review Trip Plan'}
         </button>
 
         <div className="voy-pd-secondary-actions">
@@ -256,7 +260,7 @@ const BookingSummary = ({
             className="voy-pd-text-btn"
             onClick={onDownloadItinerary}
           >
-            <Download size={14} /> Download Itinerary
+            <Download size={14} /> Download Itinerary (PDF)
           </button>
           <button
             type="button"

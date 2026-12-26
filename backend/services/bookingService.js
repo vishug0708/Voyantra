@@ -21,6 +21,7 @@ import {
 import {
   COUPON_CATALOG,
   calculateServerPackageQuote,
+  getBookingCheckoutConfig,
 } from './packageCustomizationService.js';
 import * as emailService from './emailService.js';
 
@@ -228,6 +229,8 @@ const formatBookingSummary = (doc) => {
     currency: doc.currency || 'INR',
     status: normalizedStatus,
     paymentStatus: normalizedPayment,
+    isTestBooking: Boolean(doc.isTestBooking),
+    bookingMode: doc.bookingMode || 'production',
     guideStatus: doc.guideAssignment?.status || 'UNASSIGNED',
     guideDetailsReleased: guideReleased,
     guideInfo: guideReleased
@@ -579,8 +582,13 @@ export const acceptCheckoutTerms = async ({ userId, draftId, accepted, policyVer
 export const createRazorpayOrderForDraft = async ({ userId, draftId }) => {
   const draft = await BookingQuote.findOne({ draftId, userId });
   if (!draft) throw new AppError('Booking draft not found or expired.', 404);
-  if (draft.isSample) {
+
+  const { bookingMode, allowPreviewTestCheckout, isLiveRazorpayKey } = getBookingCheckoutConfig();
+  if (draft.isSample && !allowPreviewTestCheckout) {
     throw new AppError('Preview-only packages cannot be purchased.', 400);
+  }
+  if ((draft.isSample || draft.isTestBooking) && isLiveRazorpayKey) {
+    throw new AppError('Test checkout cannot use live Razorpay credentials.', 400);
   }
   if (!draft.travellers?.length || !areDraftDocumentsComplete(draft) || !draft.termsAccepted) {
     throw new AppError('Complete traveller details, document uploads, and terms acceptance first.', 400);
@@ -601,6 +609,31 @@ export const createRazorpayOrderForDraft = async ({ userId, draftId }) => {
     throw new AppError('Invalid booking total.', 400);
   }
 
+  const hasRazorpayKeys = Boolean(
+    String(process.env.RAZORPAY_KEY_ID || '').trim() &&
+      String(process.env.RAZORPAY_KEY_SECRET || '').trim()
+  );
+
+  if (bookingMode === 'test' && !hasRazorpayKeys) {
+    const sandboxOrderId = `order_test_${crypto.randomBytes(6).toString('hex')}`;
+    draft.razorpayOrderId = sandboxOrderId;
+    draft.status = 'payment_pending';
+    await draft.save();
+
+    return {
+      alreadyConfirmed: false,
+      isSandboxMock: true,
+      isTestBooking: Boolean(draft.isTestBooking || draft.isSample),
+      orderId: sandboxOrderId,
+      amountPaise,
+      amountInr: fullAmountInr,
+      currency: 'INR',
+      keyId: '',
+      draftId: draft.draftId,
+      packageTitle: draft.packageTitle,
+    };
+  }
+
   const rzp = getRazorpayClient();
   const order = await rzp.orders.create({
     amount: amountPaise,
@@ -610,6 +643,7 @@ export const createRazorpayOrderForDraft = async ({ userId, draftId }) => {
       draftId: draft.draftId,
       packageKey: draft.packageKey,
       destination: draft.destination,
+      isTestBooking: String(Boolean(draft.isTestBooking || draft.isSample)),
     },
   });
 
@@ -619,6 +653,8 @@ export const createRazorpayOrderForDraft = async ({ userId, draftId }) => {
 
   return {
     alreadyConfirmed: false,
+    isSandboxMock: false,
+    isTestBooking: Boolean(draft.isTestBooking || draft.isSample),
     orderId: order.id,
     amountPaise: order.amount,
     amountInr: fullAmountInr,
@@ -653,7 +689,17 @@ export const verifyRazorpayPaymentAndConfirm = async ({
     }
   }
 
-  if (!verifyPaymentSignature({ orderId: razorpayOrderId, paymentId: razorpayPaymentId, signature: razorpaySignature })) {
+  const { bookingMode } = getBookingCheckoutConfig();
+  const isSandboxMockPayment =
+    bookingMode === 'test' &&
+    String(razorpayOrderId || '').startsWith('order_test_') &&
+    !String(process.env.RAZORPAY_KEY_SECRET || '').trim() &&
+    razorpaySignature === 'sandbox_test_signature';
+
+  if (
+    !isSandboxMockPayment &&
+    !verifyPaymentSignature({ orderId: razorpayOrderId, paymentId: razorpayPaymentId, signature: razorpaySignature })
+  ) {
     draft.status = 'payment_failed';
     await draft.save();
     throw new AppError('Payment signature verification failed.', 400);
@@ -663,7 +709,10 @@ export const verifyRazorpayPaymentAndConfirm = async ({
     throw new AppError('Order ID mismatch for this booking draft.', 400);
   }
 
-  const bookingCode = draft.bookingCode || `VOY-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+  const isTestBooking = Boolean(draft.isTestBooking || draft.isSample || bookingMode === 'test');
+  const codePrefix = isTestBooking ? 'VOY-TEST-' : 'VOY-';
+  const bookingCode =
+    draft.bookingCode || `${codePrefix}${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
   const fullAmount = Math.round(Number(draft.totalAmount));
   const lead = draft.travellers?.[0] || {};
 
@@ -699,6 +748,8 @@ export const verifyRazorpayPaymentAndConfirm = async ({
     currency: 'INR',
     status: 'CONFIRMED',
     paymentStatus: 'PAID',
+    isTestBooking,
+    bookingMode: draft.bookingMode || bookingMode,
     guideAssignment: {
       status: 'UNASSIGNED',
       history: [],
@@ -714,6 +765,8 @@ export const verifyRazorpayPaymentAndConfirm = async ({
     amount: fullAmount,
     currency: 'INR',
     status: 'captured',
+    isTestBooking,
+    bookingMode: draft.bookingMode || bookingMode,
     paidAt: new Date(),
   });
 
@@ -855,6 +908,94 @@ export const generateBookingVoucherPdf = async ({ userId, bookingIdOrCode, type 
 
     doc.moveDown(1.5);
     doc.fontSize(9).fillColor('#606060').text('Support: support@voyantra.in | VOYANTRA Travel Desk');
+  });
+
+  return { filename, buffer };
+};
+
+export const generateCustomizedPackageItineraryPdf = async (payload = {}) => {
+  const {
+    packageId = 'voyantra-trip',
+    packageTitle = 'Customized Travel Itinerary',
+    badge = '',
+    destination = '',
+    country = '',
+    travelDate = '',
+    adults = 2,
+    children = 0,
+    hotelStays = [],
+    itineraryDays = [],
+    pricing = {},
+    selectedActivitiesByDay = {},
+    isSample = false,
+  } = payload;
+
+  const safeSlug = String(packageId).replace(/[^a-z0-9-_]/gi, '-').toLowerCase();
+  const filename = `${safeSlug}-customized-itinerary.pdf`;
+
+  const buffer = await buildPdfBuffer((doc) => {
+    doc.fontSize(20).fillColor('#00484B').text('VOYANTRA', { continued: true });
+    doc.fontSize(11).fillColor('#606060').text('   Your Journey, Your Way.');
+    doc.moveDown(0.5);
+    doc.moveTo(48, doc.y).lineTo(547, doc.y).strokeColor('#E2E5E4').stroke();
+    doc.moveDown(1);
+
+    doc.fontSize(17).fillColor('#171717').text(packageTitle);
+    if (badge) {
+      doc.fontSize(10).fillColor('#00484B').text(badge);
+    }
+    doc.moveDown(0.4);
+    doc.fontSize(10).fillColor('#303030');
+    doc.text(`Destination: ${destination}${country ? `, ${country}` : ''}`);
+    if (travelDate) doc.text(`Departure Date: ${travelDate}`);
+    doc.text(`Travellers: ${adults} Adults${children > 0 ? `, ${children} Children` : ''}`);
+    if (pricing?.selectedVehicleName) {
+      doc.text(`Private Transfer: ${pricing.selectedVehicleName} (x${pricing.vehiclesRequired || 1})`);
+    }
+    doc.moveDown(0.8);
+
+    if (Array.isArray(hotelStays) && hotelStays.length > 0) {
+      doc.fontSize(12).fillColor('#00484B').text('Accommodation Plan');
+      doc.moveDown(0.3);
+      doc.fontSize(10).fillColor('#303030');
+      hotelStays.forEach((h) => {
+        const chosen = (pricing?.roomBreakdown || []).find((r) => r.stayId === h.id);
+        doc.text(
+          `• ${h.hotelName} (${h.location || destination}) — ${h.nights} Nights | Room: ${chosen?.roomName || 'Standard'}`
+        );
+      });
+      doc.moveDown(0.8);
+    }
+
+    if (Array.isArray(itineraryDays) && itineraryDays.length > 0) {
+      doc.fontSize(12).fillColor('#00484B').text('Day-by-Day Customized Itinerary');
+      doc.moveDown(0.4);
+      itineraryDays.forEach((d) => {
+        doc.fontSize(11).fillColor('#171717').text(`Day ${d.dayNumber}: ${d.title || ''}`);
+        doc.fontSize(9.5).fillColor('#444444');
+        if (d.morning) doc.text(`  Morning: ${d.morning}`);
+        if (d.afternoon) doc.text(`  Afternoon: ${d.afternoon}`);
+        if (d.evening) doc.text(`  Evening: ${d.evening}`);
+        if (d.overnightStay) doc.text(`  Overnight: ${d.overnightStay}`);
+        const dayActs = (selectedActivitiesByDay?.[d.dayNumber] || []).map((a) => a.name).filter(Boolean);
+        if (dayActs.length > 0) {
+          doc.fillColor('#00484B').text(`  Added Experiences: ${dayActs.join(', ')}`);
+        }
+        doc.moveDown(0.4);
+      });
+    }
+
+    doc.moveDown(0.4);
+    doc.fontSize(12).fillColor('#00484B').text('Estimated Price Summary (100% Full Payment)');
+    doc.fontSize(10).fillColor('#171717');
+    doc.text(`Total Amount (incl. GST): ${formatINR(pricing?.finalTotal || 0)}`);
+    if (pricing?.perPersonEstimate) {
+      doc.text(`Per Person Estimate: ${formatINR(pricing.perPersonEstimate)}`);
+    }
+    if (isSample) {
+      doc.moveDown(0.5);
+      doc.fontSize(9).fillColor('#606060').text('Sandbox Test Itinerary — generated dynamically by Voyantra.');
+    }
   });
 
   return { filename, buffer };

@@ -12,6 +12,8 @@ import {
 import { useAuth } from '../context/AuthContext';
 import {
   createServerBookingDraft,
+  downloadPackageItineraryPdf,
+  fetchCheckoutConfig,
   fetchPackageAiDetails,
   fetchPackageById,
   persistPackageCustomization,
@@ -76,6 +78,11 @@ const PackageDetails = () => {
   const [mobileBreakdownOpen, setMobileBreakdownOpen] = useState(false);
   const [reviewPlanOpen, setReviewPlanOpen] = useState(false);
   const [isSubmittingBooking, setIsSubmittingBooking] = useState(false);
+  const [checkoutConfig, setCheckoutConfig] = useState({
+    bookingMode: 'production',
+    allowPreviewTestCheckout: false,
+    isLiveRazorpayKey: false,
+  });
 
   // Initialize search & customization state from sessionStorage or URL params
   const initialDraft = useMemo(() => loadPackageCustomization(packageId), [packageId]);
@@ -128,6 +135,15 @@ const PackageDetails = () => {
       .then((res) => {
         if (!active) return;
         setDbPackage(res?.data || null);
+        if (res?.checkoutConfig) {
+          setCheckoutConfig(res.checkoutConfig);
+        } else {
+          fetchCheckoutConfig()
+            .then((cfg) => {
+              if (active && cfg) setCheckoutConfig(cfg);
+            })
+            .catch(() => {});
+        }
         setLoadError('');
       })
       .catch((err) => {
@@ -390,54 +406,50 @@ const PackageDetails = () => {
     toast.success(`Coupon ${clean} applied!`);
   };
 
-  const handleDownloadItinerary = () => {
+  const handleDownloadItinerary = async () => {
     if (!resolved || !pricing) return;
     const { packageData, itineraryDays, hotelStays } = resolved;
-    const lines = [
-      `VOYANTRA — YOUR JOURNEY, YOUR WAY`,
-      `Package: ${packageData.title} (${packageData.badge})`,
-      `Destination: ${packageData.destination}, ${packageData.country}`,
-      `Travel Date: ${formatCalendarDate(travelDate)}`,
-      `Travellers: ${adults} Adults${children > 0 ? `, ${children} Children` : ''}`,
-      `Vehicle: ${pricing.selectedVehicleName} (x${pricing.vehiclesRequired})`,
-      ``,
-      `ACCOMMODATION PLAN:`,
-      ...hotelStays.map((h) => {
-        const chosen = pricing.roomBreakdown.find((r) => r.stayId === h.id);
-        return `- ${h.hotelName} (${h.location}): ${h.nights}N | ${h.checkInDate} to ${h.checkOutDate} | Room: ${chosen?.roomName || 'Standard'}`;
-      }),
-      ``,
-      `DAY-BY-DAY ITINERARY:`,
-      ...itineraryDays.map((d) => {
-        const dayActs = (selectedActivitiesByDay[d.dayNumber] || []).map((a) => a.name).join(', ');
-        return `Day ${d.dayNumber} (${formatCalendarDate(d.calendarDate)}): ${d.title}\n  Morning: ${d.morning}\n  Afternoon: ${d.afternoon}\n  Evening: ${d.evening}\n  Stay: ${d.overnightStay}${dayActs ? `\n  Added Experiences: ${dayActs}` : ''}`;
-      }),
-      ``,
-      `ESTIMATED TOTAL: ${formatINR(pricing.finalTotal)} (${formatINR(pricing.perPersonEstimate)}/person, incl. 5% GST)`,
-      packageData.isSample ? `Note: Preview itinerary draft — subject to supplier confirmation.` : '',
-    ];
-    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${packageData.slug || packageId}-itinerary.txt`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    toast.success('Itinerary downloaded');
+    try {
+      const pdfBlob = await downloadPackageItineraryPdf(packageId, {
+        packageTitle: packageData.title,
+        badge: packageData.badge,
+        destination: packageData.destination,
+        country: packageData.country,
+        travelDate: formatCalendarDate(travelDate),
+        adults,
+        children,
+        hotelStays,
+        itineraryDays,
+        pricing,
+        selectedActivitiesByDay,
+        isSample: Boolean(packageData.isSample),
+      });
+      const url = URL.createObjectURL(new Blob([pdfBlob], { type: 'application/pdf' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${packageData.slug || packageId}-customized-itinerary.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast.success('Customized itinerary PDF downloaded.');
+    } catch (err) {
+      toast.error(err?.message || 'Unable to generate itinerary PDF.');
+    }
   };
+
+  const canBookPreviewInTestMode = Boolean(checkoutConfig?.allowPreviewTestCheckout);
 
   const executeProceedToBooking = async () => {
     if (!resolved || !pricing) return;
-    const { packageData, hotelStays } = resolved;
+    const { packageData, hotelStays, itineraryDays } = resolved;
 
     if (travelDate < todayIso) {
       toast.error('Please select a travel date today or later.');
       return;
     }
 
-    if (packageData.isSample) {
+    if (packageData.isSample && !canBookPreviewInTestMode) {
       setReviewPlanOpen(true);
       return;
     }
@@ -455,7 +467,7 @@ const PackageDetails = () => {
         selectedVehicleId,
         selectedActivities: allSelectedActivities,
         couponCode: appliedCouponCode,
-        isSample: false,
+        isSample: Boolean(packageData.isSample),
         clientTotal: pricing.finalTotal,
       });
 
@@ -494,7 +506,7 @@ const PackageDetails = () => {
         selectedVehicleId,
         selectedActivities: allSelectedActivities,
         couponCode: appliedCouponCode,
-        isSample: false,
+        isSample: Boolean(packageData.isSample),
         customization: {
           tripStyle,
           selectedRooms,
@@ -502,6 +514,7 @@ const PackageDetails = () => {
           selectedActivitiesByDay,
           timingRequestsByDay,
           specialRequestsByDay,
+          customizedItinerary: itineraryDays,
         },
       });
 
@@ -515,7 +528,7 @@ const PackageDetails = () => {
 
   const handleBookNow = () => {
     if (!resolved) return;
-    if (resolved.packageData.isSample) {
+    if (resolved.packageData.isSample && !canBookPreviewInTestMode) {
       setReviewPlanOpen(true);
       return;
     }
@@ -706,6 +719,7 @@ const PackageDetails = () => {
               onBookNow={handleBookNow}
               onDownloadItinerary={handleDownloadItinerary}
               isSubmittingBooking={isSubmittingBooking}
+              allowPreviewTestCheckout={canBookPreviewInTestMode}
               todayIso={todayIso}
             />
           </div>
@@ -730,7 +744,7 @@ const PackageDetails = () => {
           onClick={handleBookNow}
           disabled={isSubmittingBooking}
         >
-          {packageData.isSample ? 'Review Trip' : 'Book Now'}
+          {!packageData.isSample || canBookPreviewInTestMode ? 'Book Now' : 'Review Trip'}
         </button>
       </div>
 
@@ -777,6 +791,7 @@ const PackageDetails = () => {
               }}
               onDownloadItinerary={handleDownloadItinerary}
               isSubmittingBooking={isSubmittingBooking}
+              allowPreviewTestCheckout={canBookPreviewInTestMode}
               todayIso={todayIso}
             />
           </div>
@@ -817,7 +832,7 @@ const PackageDetails = () => {
               </div>
               <div style={{ display: 'flex', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
                 <button type="button" className="btn-teal" onClick={handleDownloadItinerary}>
-                  <Download size={15} /> Download Itinerary (.txt)
+                  <Download size={15} /> Download Itinerary (PDF)
                 </button>
                 <button
                   type="button"

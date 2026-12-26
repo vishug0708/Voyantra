@@ -6,7 +6,30 @@ import {
   upsertCustomizationDraft,
   createBookingDraft,
   getBookingDraftById,
+  getBookingCheckoutConfig,
 } from '../services/packageCustomizationService.js';
+import { generateCustomizedPackageItineraryPdf } from '../services/bookingService.js';
+
+export const getCheckoutConfig = (_req, res) => {
+  return res.json({
+    success: true,
+    data: getBookingCheckoutConfig(),
+  });
+};
+
+export const downloadPackageItineraryPdf = async (req, res, next) => {
+  try {
+    const { buffer, filename } = await generateCustomizedPackageItineraryPdf({
+      packageId: req.params.packageId,
+      ...(req.body || {}),
+    });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    return res.status(200).send(buffer);
+  } catch (error) {
+    return next(error);
+  }
+};
 
 export const getPackageDetails = async (req, res, next) => {
   try {
@@ -16,6 +39,7 @@ export const getPackageDetails = async (req, res, next) => {
       success: true,
       data: dbPkg,
       source: dbPkg ? 'database' : 'catalog-fallback',
+      checkoutConfig: getBookingCheckoutConfig(),
     });
   } catch (error) {
     next(error);

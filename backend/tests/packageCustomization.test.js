@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import {
   calculateServerPackageQuote,
   createBookingDraft,
+  getBookingCheckoutConfig,
 } from '../services/packageCustomizationService.js';
 import * as bookingService from '../services/bookingService.js';
 import * as homeService from '../services/homeService.js';
@@ -76,23 +77,35 @@ test('Mismatched hotel nights throws operational 400 error', () => {
   );
 });
 
-test('Preview-only sample packages block reservation draft creation', async () => {
-  await assert.rejects(
-    () =>
-      createBookingDraft({
-        userId: 1,
-        packageKey: 'dubai-01',
-        packageTitle: 'Dubai Highlights Express',
-        destination: 'Dubai',
-        travelDate: '2027-11-15',
-        durationDays: 4,
-        durationNights: 3,
-        isSample: true,
-        customization: {},
-        quote: { adults: 2, children: 0, finalTotal: 100000 },
-      }),
-    /preview fixture/i
-  );
+test('Preview-only sample packages block reservation draft creation in production mode', async () => {
+  const prevMode = process.env.BOOKING_MODE;
+  const prevAllow = process.env.ALLOW_PREVIEW_TEST_CHECKOUT;
+  process.env.BOOKING_MODE = 'production';
+  process.env.ALLOW_PREVIEW_TEST_CHECKOUT = 'false';
+
+  try {
+    await assert.rejects(
+      () =>
+        createBookingDraft({
+          userId: 1,
+          packageKey: 'dubai-01',
+          packageTitle: 'Dubai Highlights Express',
+          destination: 'Dubai',
+          travelDate: '2027-11-15',
+          durationDays: 4,
+          durationNights: 3,
+          isSample: true,
+          customization: {},
+          quote: { adults: 2, children: 0, finalTotal: 100000 },
+        }),
+      /preview fixture/i
+    );
+  } finally {
+    if (prevMode === undefined) delete process.env.BOOKING_MODE;
+    else process.env.BOOKING_MODE = prevMode;
+    if (prevAllow === undefined) delete process.env.ALLOW_PREVIEW_TEST_CHECKOUT;
+    else process.env.ALLOW_PREVIEW_TEST_CHECKOUT = prevAllow;
+  }
 });
 
 test('homeService exports searchPackages and getDestinationSuggestions and returns normalized packages', async () => {
@@ -394,6 +407,90 @@ test('Phase 3: generateBookingVoucherPdf builds valid receipt and itinerary PDFs
   }
 });
 
+test('Phase 3: Preview test checkout respects BOOKING_MODE=test & ALLOW_PREVIEW_TEST_CHECKOUT=true and generates customized itinerary PDF', async () => {
+  const prevMode = process.env.BOOKING_MODE;
+  const prevAllow = process.env.ALLOW_PREVIEW_TEST_CHECKOUT;
+  const prevKey = process.env.RAZORPAY_KEY_ID;
+
+  const origCreateDraft = BookingQuote.create;
+  let capturedDraft = null;
+  BookingQuote.create = async (payload) => {
+    capturedDraft = payload;
+    return payload;
+  };
+
+  try {
+    process.env.BOOKING_MODE = 'test';
+    process.env.ALLOW_PREVIEW_TEST_CHECKOUT = 'true';
+    process.env.RAZORPAY_KEY_ID = 'rzp_test_sample123';
+
+    const cfg = getBookingCheckoutConfig();
+    assert.equal(cfg.bookingMode, 'test');
+    assert.equal(cfg.allowPreviewTestCheckout, true);
+    assert.equal(cfg.isLiveRazorpayKey, false);
+
+    const draft = await createBookingDraft({
+      userId: 'u-test-1',
+      packageKey: 'singapore-13',
+      packageTitle: 'Singapore City & Sentosa Escape',
+      destination: 'Singapore',
+      country: 'Singapore',
+      region: 'international',
+      travelDate: '2027-11-15',
+      durationDays: 5,
+      durationNights: 4,
+      isSample: true,
+      customization: { selectedVehicleId: 'ac-sedan' },
+      quote: { adults: 2, children: 0, finalTotal: 84999 },
+    });
+
+    assert.equal(draft.isSample, true);
+    assert.equal(draft.isTestBooking, true);
+    assert.equal(draft.bookingMode, 'test');
+    assert.equal(capturedDraft.isTestBooking, true);
+
+    // Block preview test checkout if a live Razorpay key is present
+    process.env.RAZORPAY_KEY_ID = 'rzp_live_forbidden';
+    await assert.rejects(
+      () =>
+        createBookingDraft({
+          userId: 'u-test-1',
+          packageKey: 'singapore-13',
+          packageTitle: 'Singapore City & Sentosa Escape',
+          destination: 'Singapore',
+          travelDate: '2027-11-15',
+          isSample: true,
+          quote: { adults: 2, children: 0, finalTotal: 84999 },
+        }),
+      (err) => err.statusCode === 400
+    );
+
+    const pdfRes = await bookingService.generateCustomizedPackageItineraryPdf({
+      packageId: 'singapore-13',
+      packageTitle: 'Singapore City & Sentosa Escape',
+      destination: 'Singapore',
+      country: 'Singapore',
+      travelDate: '15 Nov 2027',
+      adults: 2,
+      children: 0,
+      itineraryDays: [{ dayNumber: 1, title: 'Arrival & Marina Bay Sands' }],
+      pricing: { finalTotal: 84999, perPersonEstimate: 42500 },
+      isSample: true,
+    });
+    assert.ok(Buffer.isBuffer(pdfRes.buffer));
+    assert.equal(pdfRes.buffer.subarray(0, 5).toString('utf8'), '%PDF-');
+    assert.equal(pdfRes.filename, 'singapore-13-customized-itinerary.pdf');
+  } finally {
+    BookingQuote.create = origCreateDraft;
+    if (prevMode === undefined) delete process.env.BOOKING_MODE;
+    else process.env.BOOKING_MODE = prevMode;
+    if (prevAllow === undefined) delete process.env.ALLOW_PREVIEW_TEST_CHECKOUT;
+    else process.env.ALLOW_PREVIEW_TEST_CHECKOUT = prevAllow;
+    if (prevKey === undefined) delete process.env.RAZORPAY_KEY_ID;
+    else process.env.RAZORPAY_KEY_ID = prevKey;
+  }
+});
+
 test('Phase 3: adminAssignGuide schedules 2-day email and rejects overlapping guide date conflicts', async () => {
   const origFindOne = Booking.findOne;
 
@@ -454,5 +551,89 @@ test('Phase 3: adminAssignGuide schedules 2-day email and rejects overlapping gu
     );
   } finally {
     Booking.findOne = origFindOne;
+  }
+});
+
+test('Phase 3: Preview test checkout respects BOOKING_MODE=test & ALLOW_PREVIEW_TEST_CHECKOUT=true and generates customized itinerary PDF', async () => {
+  const prevMode = process.env.BOOKING_MODE;
+  const prevAllow = process.env.ALLOW_PREVIEW_TEST_CHECKOUT;
+  const prevKey = process.env.RAZORPAY_KEY_ID;
+
+  const origCreateDraft = BookingQuote.create;
+  let capturedDraft = null;
+  BookingQuote.create = async (payload) => {
+    capturedDraft = payload;
+    return payload;
+  };
+
+  try {
+    process.env.BOOKING_MODE = 'test';
+    process.env.ALLOW_PREVIEW_TEST_CHECKOUT = 'true';
+    process.env.RAZORPAY_KEY_ID = 'rzp_test_sample123';
+
+    const cfg = getBookingCheckoutConfig();
+    assert.equal(cfg.bookingMode, 'test');
+    assert.equal(cfg.allowPreviewTestCheckout, true);
+    assert.equal(cfg.isLiveRazorpayKey, false);
+
+    const draft = await createBookingDraft({
+      userId: 'u-test-1',
+      packageKey: 'singapore-13',
+      packageTitle: 'Singapore City & Sentosa Escape',
+      destination: 'Singapore',
+      country: 'Singapore',
+      region: 'international',
+      travelDate: '2027-11-15',
+      durationDays: 5,
+      durationNights: 4,
+      isSample: true,
+      customization: { selectedVehicleId: 'ac-sedan' },
+      quote: { adults: 2, children: 0, finalTotal: 84999 },
+    });
+
+    assert.equal(draft.isSample, true);
+    assert.equal(draft.isTestBooking, true);
+    assert.equal(draft.bookingMode, 'test');
+    assert.equal(capturedDraft.isTestBooking, true);
+
+    // Block preview test checkout if a live Razorpay key is present
+    process.env.RAZORPAY_KEY_ID = 'rzp_live_forbidden';
+    await assert.rejects(
+      () =>
+        createBookingDraft({
+          userId: 'u-test-1',
+          packageKey: 'singapore-13',
+          packageTitle: 'Singapore City & Sentosa Escape',
+          destination: 'Singapore',
+          travelDate: '2027-11-15',
+          isSample: true,
+          quote: { adults: 2, children: 0, finalTotal: 84999 },
+        }),
+      (err) => err.statusCode === 400
+    );
+
+    const pdfRes = await bookingService.generateCustomizedPackageItineraryPdf({
+      packageId: 'singapore-13',
+      packageTitle: 'Singapore City & Sentosa Escape',
+      destination: 'Singapore',
+      country: 'Singapore',
+      travelDate: '15 Nov 2027',
+      adults: 2,
+      children: 0,
+      itineraryDays: [{ dayNumber: 1, title: 'Arrival & Marina Bay Sands' }],
+      pricing: { finalTotal: 84999, perPersonEstimate: 42500 },
+      isSample: true,
+    });
+    assert.ok(Buffer.isBuffer(pdfRes.buffer));
+    assert.equal(pdfRes.buffer.subarray(0, 5).toString('utf8'), '%PDF-');
+    assert.equal(pdfRes.filename, 'singapore-13-customized-itinerary.pdf');
+  } finally {
+    BookingQuote.create = origCreateDraft;
+    if (prevMode === undefined) delete process.env.BOOKING_MODE;
+    else process.env.BOOKING_MODE = prevMode;
+    if (prevAllow === undefined) delete process.env.ALLOW_PREVIEW_TEST_CHECKOUT;
+    else process.env.ALLOW_PREVIEW_TEST_CHECKOUT = prevAllow;
+    if (prevKey === undefined) delete process.env.RAZORPAY_KEY_ID;
+    else process.env.RAZORPAY_KEY_ID = prevKey;
   }
 });

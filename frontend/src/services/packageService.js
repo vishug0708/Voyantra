@@ -1,5 +1,17 @@
 import api from './api';
 
+export const fetchCheckoutConfig = async (config = {}) => {
+  const res = await api.get('/packages/checkout-config', config);
+  return res.data?.data;
+};
+
+export const downloadPackageItineraryPdf = async (packageId, payload) => {
+  const res = await api.post(`/packages/${encodeURIComponent(packageId)}/itinerary-pdf`, payload, {
+    responseType: 'blob',
+  });
+  return res.data;
+};
+
 export const fetchPackageById = async (packageId, config = {}) => {
   const res = await api.get(`/packages/${encodeURIComponent(packageId)}`, config);
   return res.data;

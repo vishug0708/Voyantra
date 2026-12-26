@@ -301,6 +301,24 @@ export const upsertCustomizationDraft = async (userId, packageKey, payload) => {
   ).lean();
 };
 
+export const getBookingCheckoutConfig = () => {
+  const bookingMode =
+    String(process.env.BOOKING_MODE || 'production').trim().toLowerCase() === 'test'
+      ? 'test'
+      : 'production';
+  const allowPreviewTestCheckout =
+    bookingMode === 'test' &&
+    String(process.env.ALLOW_PREVIEW_TEST_CHECKOUT || '').trim().toLowerCase() === 'true';
+  const razorpayKeyId = String(process.env.RAZORPAY_KEY_ID || '').trim();
+  const isLiveRazorpayKey = razorpayKeyId.startsWith('rzp_live_');
+
+  return {
+    bookingMode,
+    allowPreviewTestCheckout,
+    isLiveRazorpayKey,
+  };
+};
+
 export const createBookingDraft = async ({
   userId,
   packageKey,
@@ -316,15 +334,28 @@ export const createBookingDraft = async ({
   customization,
   quote,
 }) => {
+  const { bookingMode, allowPreviewTestCheckout, isLiveRazorpayKey } = getBookingCheckoutConfig();
+
   if (isSample) {
-    const err = new Error(
-      'This package is a preview fixture. You can review the trip plan and download the itinerary, while live checkout requires verified supplier inventory.'
-    );
-    err.statusCode = 400;
-    err.isOperational = true;
-    throw err;
+    if (!allowPreviewTestCheckout) {
+      const err = new Error(
+        'This package is a preview fixture. You can review the trip plan and download the itinerary, while live checkout requires verified supplier inventory.'
+      );
+      err.statusCode = 400;
+      err.isOperational = true;
+      throw err;
+    }
+    if (isLiveRazorpayKey) {
+      const err = new Error(
+        'Preview test checkout is blocked when a live Razorpay key is configured.'
+      );
+      err.statusCode = 400;
+      err.isOperational = true;
+      throw err;
+    }
   }
 
+  const isTestBooking = Boolean(isSample || bookingMode === 'test');
   const draftId = `vq_${crypto.randomBytes(10).toString('hex')}`;
   const endDate = addDaysToLocalDate(travelDate, Math.max(1, Number(durationDays || 1) - 1));
   const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
@@ -344,7 +375,9 @@ export const createBookingDraft = async ({
     durationNights: Number(durationNights ?? Math.max(0, Number(durationDays || 4) - 1)),
     adults: quote.adults,
     children: quote.children,
-    isSample: false,
+    isSample: Boolean(isSample),
+    isTestBooking,
+    bookingMode,
     currentStep: 1,
     customization: customization || {},
     pricingBreakdown: quote,
@@ -362,6 +395,9 @@ export const createBookingDraft = async ({
     region,
     travelDate,
     endDate,
+    isSample: Boolean(isSample),
+    isTestBooking,
+    bookingMode,
     quote,
     expiresAt: expiresAt.toISOString(),
   };
@@ -385,6 +421,8 @@ export const getBookingDraftById = async (userId, draftId) => {
     adults: doc.adults,
     children: doc.children,
     is_sample: doc.isSample,
+    is_test_booking: Boolean(doc.isTestBooking),
+    booking_mode: doc.bookingMode || 'production',
     current_step: doc.currentStep || 1,
     travellers: doc.travellers || [],
     documents: doc.documents || [],
