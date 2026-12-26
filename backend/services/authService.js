@@ -40,16 +40,22 @@ const getRedirectRouteForRole = (role) => {
 
 export const sanitizeUser = (user) => ({
   id: String(user._id || user.id),
-  legacyId: user.legacyId || null,
+  legacyId: user.legacyId ?? (typeof user.id === 'number' ? user.id : null),
   fullName: user.fullName || user.full_name,
-  firstName: user.firstName || user.first_name || String(user.fullName || '').split(' ')[0] || '',
+  firstName:
+    user.firstName ||
+    user.first_name ||
+    String(user.fullName || user.full_name || '').split(' ')[0] ||
+    '',
   lastName: user.lastName || user.last_name || '',
   username: user.username || null,
   email: user.email,
-  mobile: user.mobile || null,
-  avatarUrl: user.profileImage || user.avatarUrl || null,
+  mobile: user.mobile || user.phone || null,
+  avatarUrl: user.profileImage || user.avatarUrl || user.profile_image || user.avatar_url || null,
   role: normalizeRole(user.role),
-  isVerified: Boolean(user.emailVerifiedAt || user.isVerified),
+  isVerified: Boolean(
+    user.emailVerifiedAt || user.email_verified_at || user.isVerified || user.is_verified
+  ),
   redirectTo: getRedirectRouteForRole(user.role),
 });
 
@@ -133,8 +139,17 @@ const dispatchOtpEmail = async ({ toEmail, fullName, otp, purpose }) => {
   return emailService.sendLoginOTPEmail({ toEmail, toName, otpCode: otp });
 };
 
-const isAccountActive = (user) =>
-  Boolean(user && user.isActive !== false && (user.status ? user.status === 'active' : true));
+const isAccountActive = (user) => {
+  if (!user) return false;
+  const activeFlag =
+    user.isActive !== undefined
+      ? Boolean(user.isActive)
+      : user.is_active !== undefined
+        ? user.is_active === 1 || user.is_active === true
+        : true;
+  const statusOk = user.status ? user.status === 'active' : true;
+  return activeFlag && statusOk;
+};
 
 export const normalizeMobileNumber = (countryCode = '+91', number = '') => {
   const digits = String(number || '').replace(/\D/g, '');
@@ -163,10 +178,11 @@ export const loginWithPassword = async ({
   const user = await User.findOne({
     $or: [{ email: cleanId }, { username: cleanId }],
   })
-    .select('+passwordHash')
+    .select('+passwordHash +password_hash')
     .lean();
 
-  if (!user || !user.passwordHash) {
+  const storedHash = user?.passwordHash || user?.password_hash;
+  if (!user || !storedHash) {
     await recordLoginAttempt({
       identifier: cleanId,
       authMethod: 'password',
@@ -191,7 +207,7 @@ export const loginWithPassword = async ({
     throw new AppError('Your account is currently inactive or blocked. Please contact support.', 403);
   }
 
-  const passwordValid = await bcrypt.compare(password, user.passwordHash);
+  const passwordValid = await bcrypt.compare(password, storedHash);
   if (!passwordValid) {
     await recordLoginAttempt({
       userId: user._id,
@@ -524,7 +540,7 @@ export const authenticateWithGoogle = async ({ idToken, ipAddress = null, userAg
   }
 
   if (!user) {
-    user = await User.findOne({ googleId: googleSub }).lean();
+    user = await User.findOne({ $or: [{ googleId: googleSub }, { google_id: googleSub }] }).lean();
     if (user) {
       await AuthIdentity.updateOne(
         { provider: 'google', providerUserId: googleSub },

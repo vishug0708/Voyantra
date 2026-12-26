@@ -5,7 +5,7 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { createRequire } from 'module';
 import rateLimit from 'express-rate-limit';
-import {
+import mongoose, {
   connectMongo,
   testDatabaseConnection,
   closeDatabasePool,
@@ -148,6 +148,30 @@ voyantraAi.mount(app, {
         (pkg.inclusions || []).map((i) => i.label || i).join(' · ') || 'Stay · Meals · Transfers',
     };
   },
+});
+
+// Ensure MongoDB is connected before handling database-dependent API routes
+const ensureDatabaseReady = async (req, res, next) => {
+  if (mongoose.connection.readyState === 1) {
+    return next();
+  }
+  try {
+    await connectMongo();
+    return next();
+  } catch (error) {
+    console.error(`[DB Guard] Unavailable for ${req.method} ${req.originalUrl}:`, error.message);
+    return res.status(503).json({
+      success: false,
+      message: 'Database connection unavailable. Please try again shortly.',
+    });
+  }
+};
+
+app.use('/api', (req, res, next) => {
+  if (req.path === '/health' || req.path === '/ready') {
+    return next();
+  }
+  return ensureDatabaseReady(req, res, next);
 });
 
 app.use('/api', homeRoutes);

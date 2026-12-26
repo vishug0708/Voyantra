@@ -17,15 +17,22 @@ const extractToken = (req) => {
 const fetchVerifiedUser = async (userId, sessionId = null) => {
   if (!userId) return null;
 
-  const query = mongoose.Types.ObjectId.isValid(String(userId))
-    ? { _id: userId, isActive: true, status: 'active' }
+  const activeCondition = {
+    $and: [
+      { $or: [{ isActive: true }, { is_active: 1 }, { is_active: true }] },
+      { $or: [{ status: 'active' }, { status: { $exists: false } }, { status: null }] },
+    ],
+  };
+
+  const idCondition = mongoose.Types.ObjectId.isValid(String(userId))
+    ? { _id: userId }
     : /^\d+$/.test(String(userId))
-      ? { legacyId: Number(userId), isActive: true, status: 'active' }
+      ? { $or: [{ legacyId: Number(userId) }, { id: Number(userId) }] }
       : null;
 
-  if (!query) return null;
+  if (!idCondition) return null;
 
-  const user = await User.findOne(query).lean();
+  const user = await User.findOne({ $and: [idCondition, activeCondition] }).lean();
   if (!user) return null;
 
   if (sessionId) {

@@ -11,6 +11,9 @@ dotenv.config();
 
 let connectionPromise = null;
 
+// Fail fast instead of hanging 10000ms buffering operations when disconnected
+mongoose.set('bufferCommands', false);
+
 export const connectMongo = async () => {
   if (mongoose.connection.readyState === 1) {
     return mongoose.connection;
@@ -74,6 +77,7 @@ export const closeDatabasePool = async () => {
 const userSchema = new mongoose.Schema(
   {
     legacyId: { type: Number, index: { unique: true, sparse: true } },
+    id: { type: Number, index: { sparse: true } },
     fullName: { type: String, required: true, trim: true, maxlength: 120 },
     firstName: { type: String, trim: true, maxlength: 80 },
     lastName: { type: String, trim: true, maxlength: 80 },
@@ -82,12 +86,14 @@ const userSchema = new mongoose.Schema(
     mobile: { type: String, trim: true, maxlength: 25, default: null },
     countryCode: { type: String, trim: true, maxlength: 10, default: '+91' },
     passwordHash: { type: String, default: null, select: false },
+    password_hash: { type: String, default: null, select: false },
     googleId: { type: String, trim: true, default: null },
+    google_id: { type: String, trim: true, default: null },
     profileImage: { type: String, default: null },
     avatarUrl: { type: String, default: null },
     role: {
       type: String,
-      enum: ['super_admin', 'user', 'hotel_partner', 'guide', 'travel_agency'],
+      enum: ['super_admin', 'user', 'traveller', 'hotel_partner', 'guide', 'travel_agency'],
       default: 'user',
       index: true,
     },
@@ -98,6 +104,7 @@ const userSchema = new mongoose.Schema(
       index: true,
     },
     isActive: { type: Boolean, default: true },
+    is_active: { type: mongoose.Schema.Types.Mixed, default: 1 },
     isVerified: { type: Boolean, default: false },
     emailVerifiedAt: { type: Date, default: null },
     mobileVerifiedAt: { type: Date, default: null },

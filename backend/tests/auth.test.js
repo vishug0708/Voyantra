@@ -442,3 +442,31 @@ test('Forgot password, reset password revokes sessions, and logout revokes sessi
   await authService.revokeSession(state.sessions[1].sessionId);
   assert.ok(state.sessions[1].revokedAt instanceof Date);
 });
+
+test('Imported snake_case user with password_hash and numeric is_active authenticates cleanly', async () => {
+  const state = await setupMockMongoose();
+  const hash = await bcrypt.hash('ImportedLegacyPass2026!', 4);
+  state.users.push({
+    _id: '676000000000000000000099',
+    id: 99,
+    full_name: 'Legacy Imported User',
+    first_name: 'Legacy',
+    last_name: 'User',
+    username: 'legacy_99',
+    email: 'legacy99@voyantra.in',
+    password_hash: hash,
+    role: 'traveller',
+    status: 'active',
+    is_active: 1,
+    is_verified: 1,
+  });
+
+  const res = await authService.loginWithPassword({
+    identifier: 'legacy_99',
+    password: 'ImportedLegacyPass2026!',
+  });
+  assert.equal(res.user.role, 'user');
+  assert.equal(res.user.fullName, 'Legacy Imported User');
+  assert.equal(res.user.isVerified, true);
+  assert.ok(res.token);
+});
