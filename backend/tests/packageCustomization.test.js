@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
+  addDaysToLocalDate,
   calculateServerPackageQuote,
   createBookingDraft,
   getBookingCheckoutConfig,
@@ -542,6 +543,70 @@ test('Phase 3 Fix 2: Numeric ID, numeric-string legacy ID, and ObjectId pass Boo
   assert.ok(badErr?.errors?.userId);
 });
 
+test('Phase 3 Fix 3-5: saveCheckoutTravellers accepts canonical dateOfBirth, calculates 5% GST, and computes calendar-day endDate', async () => {
+  // End date: 31 Dec 2026 + (4 - 1) days = 3 Jan 2027; leap year 28 Feb 2028 + 3 = 2 Mar 2028
+  assert.equal(addDaysToLocalDate('2026-12-31', 3), '2027-01-03');
+  assert.equal(addDaysToLocalDate('2028-02-28', 3), '2028-03-02');
+
+  // GST: 97998 * 5% = 4900, total = 102898
+  const q = calculateServerPackageQuote({
+    basePricePerPerson: 48999,
+    adults: 2,
+    children: 0,
+    durationNights: 3,
+  });
+  assert.equal(q.basePackageCost, 97998);
+  assert.equal(q.taxesAmount, 4900);
+  assert.equal(q.finalTotal, 102898);
+
+  const origFindDraft = BookingQuote.findOne;
+  const draftDoc = {
+    draftId: 'vq_dob_test',
+    userId: 1,
+    travelDate: '2026-12-31',
+    region: 'international',
+    adults: 2,
+    children: 0,
+    currentStep: 1,
+    travellers: [],
+    save: async function () {
+      return this;
+    },
+  };
+  BookingQuote.findOne = async () => draftDoc;
+
+  try {
+    const res = await bookingService.saveCheckoutTravellers({
+      userId: '1',
+      draftId: 'vq_dob_test',
+      travellers: [
+        {
+          fullName: 'Aarav Sharma',
+          dateOfBirth: '2007-08-07',
+          gender: 'Male',
+          nationality: 'Indian',
+          email: 'aarav@example.com',
+          phone: '9876543210',
+          category: 'adult',
+        },
+        {
+          fullName: 'Riya Sharma',
+          dateOfBirth: '2005-03-14',
+          gender: 'Female',
+          nationality: 'Indian',
+          category: 'adult',
+        },
+      ],
+    });
+    assert.equal(res.currentStep, 2);
+    assert.equal(res.travellers[0].age, 19);
+    assert.equal(res.travellers[0].dateOfBirth, '2007-08-07');
+    assert.equal(res.travellers[1].age, 21);
+  } finally {
+    BookingQuote.findOne = origFindDraft;
+  }
+});
+
 test('Phase 3: adminAssignGuide schedules 2-day email and rejects overlapping guide date conflicts', async () => {
   const origFindOne = Booking.findOne;
 
@@ -735,4 +800,68 @@ test('Phase 3 Fix 2: Numeric ID, numeric-string legacy ID, and ObjectId pass Boo
   });
   const badErr = badDoc.validateSync();
   assert.ok(badErr?.errors?.userId);
+});
+
+test('Phase 3 Fix 3-5: saveCheckoutTravellers accepts canonical dateOfBirth, calculates 5% GST, and computes calendar-day endDate', async () => {
+  // End date: 31 Dec 2026 + (4 - 1) days = 3 Jan 2027; leap year 28 Feb 2028 + 3 = 2 Mar 2028
+  assert.equal(addDaysToLocalDate('2026-12-31', 3), '2027-01-03');
+  assert.equal(addDaysToLocalDate('2028-02-28', 3), '2028-03-02');
+
+  // GST: 97998 * 5% = 4900, total = 102898
+  const q = calculateServerPackageQuote({
+    basePricePerPerson: 48999,
+    adults: 2,
+    children: 0,
+    durationNights: 3,
+  });
+  assert.equal(q.basePackageCost, 97998);
+  assert.equal(q.taxesAmount, 4900);
+  assert.equal(q.finalTotal, 102898);
+
+  const origFindDraft = BookingQuote.findOne;
+  const draftDoc = {
+    draftId: 'vq_dob_test',
+    userId: 1,
+    travelDate: '2026-12-31',
+    region: 'international',
+    adults: 2,
+    children: 0,
+    currentStep: 1,
+    travellers: [],
+    save: async function () {
+      return this;
+    },
+  };
+  BookingQuote.findOne = async () => draftDoc;
+
+  try {
+    const res = await bookingService.saveCheckoutTravellers({
+      userId: '1',
+      draftId: 'vq_dob_test',
+      travellers: [
+        {
+          fullName: 'Aarav Sharma',
+          dateOfBirth: '2007-08-07',
+          gender: 'Male',
+          nationality: 'Indian',
+          email: 'aarav@example.com',
+          phone: '9876543210',
+          category: 'adult',
+        },
+        {
+          fullName: 'Riya Sharma',
+          dateOfBirth: '2005-03-14',
+          gender: 'Female',
+          nationality: 'Indian',
+          category: 'adult',
+        },
+      ],
+    });
+    assert.equal(res.currentStep, 2);
+    assert.equal(res.travellers[0].age, 19);
+    assert.equal(res.travellers[0].dateOfBirth, '2007-08-07');
+    assert.equal(res.travellers[1].age, 21);
+  } finally {
+    BookingQuote.findOne = origFindDraft;
+  }
 });

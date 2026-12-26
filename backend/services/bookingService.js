@@ -276,6 +276,17 @@ const findOwnedBooking = async (userId, bookingIdOrCode, { allowAdmin = false } 
 // CHECKOUT STEPS 1 -> 4 (DRAFT, TRAVELLERS, DOCUMENTS, COUPON, PAYMENT)
 // ============================================================================
 
+const normalizeDateOnly = (raw) => {
+  const s = String(raw || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const ddmmyyyy = s.match(/^(\d{2})[-/](\d{2})[-/](\d{4})$/);
+  if (ddmmyyyy) {
+    const [, dd, mm, yyyy] = ddmmyyyy;
+    return `${yyyy}-${mm}-${dd}`;
+  }
+  return '';
+};
+
 export const saveCheckoutTravellers = async ({ userId, draftId, travellers }) => {
   const draft = await BookingQuote.findOne({ draftId, userId: buildUserIdQueryFilter(userId) });
   if (!draft) {
@@ -292,16 +303,18 @@ export const saveCheckoutTravellers = async ({ userId, draftId, travellers }) =>
   let childCount = 0;
   let primaryAdultValid = false;
   const validated = [];
+  const leadPhone = String(travellers[0]?.phone || travellers[0]?.mobile || '').trim();
+  const leadEmail = String(travellers[0]?.email || '').trim().toLowerCase();
 
   for (let i = 0; i < travellers.length; i += 1) {
     const t = travellers[i];
     const fullName = String(t.fullName || '').trim();
-    const dob = String(t.dob || '').trim();
+    const dob = normalizeDateOnly(t.dateOfBirth ?? t.dob ?? t.date_of_birth ?? t.birthDate);
     const gender = String(t.gender || '').trim();
     const nationality = String(t.nationality || 'Indian').trim();
     const foodPreference = String(t.foodPreference || 'No Preference').trim();
-    const mobile = String(t.mobile || '').trim();
-    const email = String(t.email || '').trim().toLowerCase();
+    const mobile = String(t.phone || t.mobile || (i > 0 ? leadPhone : '')).trim();
+    const email = String(t.email || (i > 0 ? leadEmail : '')).trim().toLowerCase();
 
     if (fullName.length < 2) {
       throw new AppError(`Traveller ${i + 1}: Full name as per ID is required.`, 400);
@@ -320,7 +333,7 @@ export const saveCheckoutTravellers = async ({ userId, draftId, travellers }) =>
       throw new AppError(`Traveller ${i + 1}: Valid email address is required.`, 400);
     }
 
-    const type = t.travellerType === 'child' ? 'child' : 'adult';
+    const type = t.category === 'child' || t.travellerType === 'child' ? 'child' : 'adult';
     if (type === 'adult') {
       if (age < 12) {
         throw new AppError(`Traveller ${i + 1}: Adult traveller must be at least 12 years old on departure.`, 400);
@@ -335,20 +348,26 @@ export const saveCheckoutTravellers = async ({ userId, draftId, travellers }) =>
     }
 
     validated.push({
+      travellerIndex: i,
       title: String(t.title || (type === 'child' ? 'Master' : 'Mr')).trim(),
       fullName,
+      dateOfBirth: dob,
       dob,
       age,
       gender,
+      phone: mobile,
       mobile,
       email,
       nationality,
       foodPreference,
-      dietaryRequirements: String(t.dietaryRequirements || '').trim(),
+      dietaryNotes: String(t.dietaryNotes || t.dietaryRequirements || '').trim(),
+      dietaryRequirements: String(t.dietaryRequirements || t.dietaryNotes || '').trim(),
       accessibilityRequirements: String(t.accessibilityRequirements || '').trim(),
       specialRequests: String(t.specialRequests || '').trim(),
       emergencyContactName: String(t.emergencyContactName || '').trim(),
-      emergencyContactNumber: String(t.emergencyContactNumber || '').trim(),
+      emergencyContactPhone: String(t.emergencyContactPhone || t.emergencyContactNumber || '').trim(),
+      emergencyContactNumber: String(t.emergencyContactNumber || t.emergencyContactPhone || '').trim(),
+      category: type,
       travellerType: type,
       isLead: i === 0,
       docRequirement: getDocumentRequirementsForTraveller({

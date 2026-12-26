@@ -42,25 +42,43 @@ const STEPS = [
   { id: 4, label: 'Full Payment' },
 ];
 
+const normalizeDobIso = (raw) => {
+  const s = String(raw || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const ddmmyyyy = s.match(/^(\d{2})[-/](\d{2})[-/](\d{4})$/);
+  if (ddmmyyyy) {
+    const [, dd, mm, yyyy] = ddmmyyyy;
+    return `${yyyy}-${mm}-${dd}`;
+  }
+  return '';
+};
+
 const computeAgeOnDate = (dobStr, refDateStr) => {
-  if (!dobStr || !refDateStr) return null;
-  const dob = new Date(dobStr);
-  const ref = new Date(refDateStr);
-  if (Number.isNaN(dob.getTime()) || Number.isNaN(ref.getTime())) return null;
-  let age = ref.getUTCFullYear() - dob.getUTCFullYear();
-  const m = ref.getUTCMonth() - dob.getUTCMonth();
-  if (m < 0 || (m === 0 && ref.getUTCDate() < dob.getUTCDate())) {
+  const normDob = normalizeDobIso(dobStr);
+  const normRef = normalizeDobIso(refDateStr);
+  if (!normDob || !normRef) return null;
+  const [by, bm, bd] = normDob.split('-').map(Number);
+  const [ty, tm, td] = normRef.split('-').map(Number);
+  const dobUtc = Date.UTC(by, bm - 1, bd);
+  const refUtc = Date.UTC(ty, tm - 1, td);
+  if (Number.isNaN(dobUtc) || Number.isNaN(refUtc) || dobUtc > refUtc) return null;
+  let age = ty - by;
+  if (tm < bm || (tm === bm && td < bd)) {
     age -= 1;
   }
   return age;
 };
 
-const addDaysToDate = (dateStr, nights) => {
-  if (!dateStr) return '';
-  const d = new Date(`${dateStr}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return '';
-  d.setDate(d.getDate() + Math.max(0, Number(nights || 0)));
-  return d.toISOString().slice(0, 10);
+const addDaysToDate = (dateStr, daysToAdd) => {
+  const norm = normalizeDobIso(dateStr);
+  if (!norm) return '';
+  const [y, m, d] = norm.split('-').map(Number);
+  const target = new Date(Date.UTC(y, m - 1, d + Math.max(0, Number(daysToAdd || 0))));
+  if (Number.isNaN(target.getTime())) return '';
+  const yy = target.getUTCFullYear();
+  const mm = String(target.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(target.getUTCDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
 };
 
 const loadRazorpayCheckoutScript = () =>
@@ -100,11 +118,11 @@ const buildInitialTravellers = (draft, user) => {
       category,
       isLead,
       fullName: prev.fullName || (isLead ? user?.fullName || user?.name || '' : ''),
-      dateOfBirth: prev.dateOfBirth || '',
+      dateOfBirth: normalizeDobIso(prev.dateOfBirth || prev.dob || ''),
       gender: prev.gender || '',
       nationality: prev.nationality || 'Indian',
       email: prev.email || (isLead ? user?.email || '' : ''),
-      phone: prev.phone || (isLead ? user?.phone || '' : ''),
+      phone: prev.phone || prev.mobile || (isLead ? user?.phone || '' : ''),
       emergencyContactName: prev.emergencyContactName || '',
       emergencyContactPhone: prev.emergencyContactPhone || '',
       dietaryNotes: prev.dietaryNotes || '',
@@ -117,58 +135,61 @@ const getRequiredDocSpec = (isInternational, age) => {
   if (isInternational) {
     return {
       categoryLabel: 'International Travel (Passport Required)',
-      allowedTypes: ['PASSPORT'],
-      defaultType: 'PASSPORT',
-      requiresNumber: true,
+      allowedTypes: ['passport'],
+      defaultType: 'passport',
+      requiresNumber: false,
       requiresExpiry: true,
+      requiresGuardianConsent: age !== null && age < 18,
       sides: ['front', 'back'],
       backRequired: false,
-      hint: 'Passport front page required (must be valid at least 6 months beyond departure). Back page optional.',
+      hint: 'Passport front page required (must be valid beyond the trip return date). Back page optional.',
     };
   }
   if (age !== null && age < 5) {
     return {
       categoryLabel: 'Domestic Infant (< 5 yrs)',
-      allowedTypes: ['BIRTH_CERTIFICATE', 'PASSPORT'],
-      defaultType: 'BIRTH_CERTIFICATE',
+      allowedTypes: ['birth_certificate', 'assisted_alternate'],
+      defaultType: 'birth_certificate',
       requiresNumber: false,
       requiresExpiry: false,
+      requiresGuardianConsent: true,
       sides: ['front'],
       backRequired: false,
-      hint: 'Birth Certificate or Passport required for children under 5 years.',
+      hint: 'Birth Certificate or Assisted Alternate ID + Guardian consent required for children under 5 years.',
     };
   }
   if (age !== null && age <= 17) {
     return {
       categoryLabel: 'Domestic Minor (5–17 yrs)',
-      allowedTypes: ['SCHOOL_ID', 'BIRTH_CERTIFICATE', 'AADHAAR', 'PASSPORT'],
-      defaultType: 'SCHOOL_ID',
+      allowedTypes: ['masked_aadhaar', 'assisted_alternate'],
+      defaultType: 'masked_aadhaar',
       requiresNumber: false,
       requiresExpiry: false,
-      sides: ['front'],
-      backRequired: false,
-      hint: 'School/Student ID, Birth Certificate, Aadhaar, or Passport required.',
+      requiresGuardianConsent: true,
+      sides: ['front', 'back'],
+      backRequired: true,
+      hint: 'Masked Aadhaar (front & back) or Assisted Alternate ID + Guardian consent required.',
     };
   }
   return {
     categoryLabel: 'Domestic Adult (18+ yrs)',
-    allowedTypes: ['AADHAAR', 'PASSPORT', 'VOTER_ID', 'DRIVING_LICENSE'],
-    defaultType: 'AADHAAR',
-    requiresNumber: true,
+    allowedTypes: ['masked_aadhaar', 'voter_id'],
+    defaultType: 'masked_aadhaar',
+    requiresNumber: false,
     requiresExpiry: false,
+    requiresGuardianConsent: false,
     sides: ['front', 'back'],
-    backRequired: false,
-    hint: 'Government-issued Photo ID (Aadhaar, Passport, Voter ID, or Driving License) required.',
+    backRequired: true,
+    hint: 'Government-issued Photo ID (Masked Aadhaar or Voter ID — front & back) required.',
   };
 };
 
 const DOC_TYPE_LABELS = {
-  PASSPORT: 'Passport',
-  AADHAAR: 'Aadhaar Card',
-  VOTER_ID: 'Voter ID',
-  DRIVING_LICENSE: 'Driving License',
-  SCHOOL_ID: 'School / Student ID',
-  BIRTH_CERTIFICATE: 'Birth Certificate',
+  passport: 'Passport',
+  masked_aadhaar: 'Masked Aadhaar Card',
+  voter_id: 'Voter ID',
+  birth_certificate: 'Birth Certificate',
+  assisted_alternate: 'School / Alternate ID',
 };
 
 const TravellerDetails = () => {
@@ -184,6 +205,7 @@ const TravellerDetails = () => {
   );
   const [step, setStep] = useState(1);
   const [travellers, setTravellers] = useState([]);
+  const [dobErrors, setDobErrors] = useState({});
   const [savingTravellers, setSavingTravellers] = useState(false);
 
   const [docChoices, setDocChoices] = useState({});
@@ -237,22 +259,44 @@ const TravellerDetails = () => {
 
   const travelDate = draft?.travel_date || draft?.travelDate || '';
   const durationDays = Number(draft?.duration_days || draft?.durationDays || 4);
-  const durationNights = Number(draft?.duration_nights || draft?.durationNights || 3);
-  const returnDate = useMemo(() => addDaysToDate(travelDate, durationNights), [travelDate, durationNights]);
+  const durationNights = Number((draft?.duration_nights || draft?.durationNights) ?? Math.max(0, durationDays - 1));
+  const returnDate = useMemo(
+    () => draft?.end_date || addDaysToDate(travelDate, Math.max(0, durationDays - 1)),
+    [draft?.end_date, travelDate, durationDays]
+  );
 
   const updateTravellerField = (idx, field, value) => {
     setTravellers((prev) =>
       prev.map((t, i) => (i === idx ? { ...t, [field]: value } : t))
     );
+    if (field === 'dateOfBirth') {
+      setDobErrors((prev) => {
+        if (!prev[idx]) return prev;
+        const next = { ...prev };
+        delete next[idx];
+        return next;
+      });
+    }
   };
 
   const handleSaveTravellers = async (e) => {
     e.preventDefault();
+    const nextDobErrors = {};
     for (let i = 0; i < travellers.length; i += 1) {
       const t = travellers[i];
-      if (!t.fullName.trim() || !t.dateOfBirth || !t.gender || !t.nationality.trim()) {
-        toast.error(`Please complete full name, date of birth, gender, and nationality for Traveller ${i + 1}.`);
+      if (!t.fullName.trim() || !t.gender || !t.nationality.trim()) {
+        toast.error(`Please complete full name, gender, and nationality for Traveller ${i + 1}.`);
         return;
+      }
+      const age = computeAgeOnDate(t.dateOfBirth, travelDate);
+      if (age === null) {
+        nextDobErrors[i] = 'Please enter a valid date of birth.';
+      } else if (t.category === 'adult' && i === 0 && age < 18) {
+        nextDobErrors[i] = 'Primary traveller must be at least 18 years old on departure.';
+      } else if (t.category === 'adult' && age < 12) {
+        nextDobErrors[i] = 'Adult traveller must be at least 12 years old on departure.';
+      } else if (t.category === 'child' && age >= 18) {
+        nextDobErrors[i] = 'Child traveller must be under 18 years old on departure.';
       }
       if (i === 0 && (!t.email.trim() || !t.phone.trim())) {
         toast.error('Please enter valid email and phone number for the Lead Traveller.');
@@ -260,10 +304,17 @@ const TravellerDetails = () => {
       }
     }
 
+    if (Object.keys(nextDobErrors).length > 0) {
+      setDobErrors(nextDobErrors);
+      toast.error('Please fix the highlighted date of birth field(s).');
+      return;
+    }
+
     setSavingTravellers(true);
     try {
       const updated = await saveCheckoutTravellers(draftId, travellers);
-      syncFromDraft(updated, true);
+      setDraft((prev) => (prev ? { ...prev, travellers: updated?.travellers || travellers, current_step: updated?.currentStep || 2 } : prev));
+      setTravellers(buildInitialTravellers({ ...draft, travellers: updated?.travellers || travellers }, user));
       setStep(2);
       toast.success('Traveller details saved.');
     } catch (err) {
@@ -275,9 +326,16 @@ const TravellerDetails = () => {
 
   const getTravellerDocRecord = (travellerIndex, side) => {
     const docs = Array.isArray(draft?.documents) ? draft.documents : [];
-    return docs.find(
-      (d) => Number(d.travellerIndex) === Number(travellerIndex) && (d.side || 'front') === side
-    );
+    const entry = docs.find((d) => Number(d.travellerIndex) === Number(travellerIndex));
+    if (!entry) return null;
+    if (entry.sides && entry.sides[side]) {
+      return {
+        status: 'UPLOADED',
+        docType: entry.docType,
+        originalFileName: entry.sides[side].fileName,
+      };
+    }
+    return null;
   };
 
   const handleFileUpload = async (travellerIndex, side, file, spec) => {
@@ -311,8 +369,10 @@ const TravellerDetails = () => {
     formData.append('travellerIndex', String(travellerIndex));
     formData.append('docType', docType);
     formData.append('side', side);
-    if (meta.docNumber) formData.append('docNumber', meta.docNumber);
-    if (meta.expiryDate) formData.append('expiryDate', meta.expiryDate);
+    if (meta.docNumber) formData.append('maskedLast4', meta.docNumber);
+    if (isInternational) formData.append('issuingCountry', travellers[travellerIndex]?.nationality || 'India');
+    if (meta.expiryDate) formData.append('passportExpiry', meta.expiryDate);
+    if (spec.requiresGuardianConsent) formData.append('guardianConsent', 'true');
 
     try {
       const updated = await uploadCheckoutDocument(draftId, formData, {
@@ -323,7 +383,16 @@ const TravellerDetails = () => {
         },
       });
       setUploadState((prev) => ({ ...prev, [key]: { status: 'UPLOADED', progress: 100, error: '' } }));
-      syncFromDraft(updated, true);
+      if (updated?.document) {
+        setDraft((prev) => {
+          if (!prev) return prev;
+          const prevDocs = Array.isArray(prev.documents) ? [...prev.documents] : [];
+          const dIdx = prevDocs.findIndex((d) => Number(d.travellerIndex) === Number(travellerIndex));
+          if (dIdx >= 0) prevDocs[dIdx] = updated.document;
+          else prevDocs.push(updated.document);
+          return { ...prev, documents: prevDocs, current_step: updated.currentStep || prev.current_step };
+        });
+      }
       toast.success(`Document uploaded for Traveller ${travellerIndex + 1}.`);
     } catch (err) {
       const msg = err?.message || 'Document upload failed.';
@@ -335,7 +404,7 @@ const TravellerDetails = () => {
   const handleRemoveDoc = async (travellerIndex, side) => {
     try {
       const updated = await removeCheckoutDocument(draftId, travellerIndex, side);
-      syncFromDraft(updated, true);
+      setDraft((prev) => (prev ? { ...prev, documents: updated?.documents || [] } : prev));
       setUploadState((prev) => {
         const next = { ...prev };
         delete next[`${travellerIndex}-${side}`];
@@ -350,18 +419,13 @@ const TravellerDetails = () => {
   const allDocumentsUploaded = useMemo(() => {
     if (!travellers.length) return false;
     const docs = Array.isArray(draft?.documents) ? draft.documents : [];
-    const findDoc = (idx, side) =>
-      docs.find((d) => Number(d.travellerIndex) === Number(idx) && (d.side || 'front') === side);
 
     return travellers.every((t, idx) => {
       const age = computeAgeOnDate(t.dateOfBirth, travelDate);
       const spec = getRequiredDocSpec(isInternational, age);
-      const frontDoc = findDoc(idx, 'front');
-      if (!frontDoc || frontDoc.status !== 'UPLOADED') return false;
-      if (spec.backRequired) {
-        const backDoc = findDoc(idx, 'back');
-        if (!backDoc || backDoc.status !== 'UPLOADED') return false;
-      }
+      const entry = docs.find((d) => Number(d.travellerIndex) === Number(idx));
+      if (!entry?.sides?.front) return false;
+      if (spec.backRequired && !entry?.sides?.back) return false;
       return true;
     });
   }, [travellers, draft, travelDate, isInternational]);
@@ -371,9 +435,17 @@ const TravellerDetails = () => {
     setApplyingCoupon(true);
     try {
       const updated = await applyCheckoutCoupon(draftId, couponInput.trim());
-      syncFromDraft(updated, true);
-      if (updated?.quote?.couponCode) {
-        toast.success(`Promo code ${updated.quote.couponCode} applied.`);
+      setDraft((prev) =>
+        prev
+          ? {
+              ...prev,
+              coupon_code: updated?.couponCode || null,
+              quote: updated?.quote || prev.quote,
+            }
+          : prev
+      );
+      if (updated?.couponCode || updated?.quote?.appliedCoupon) {
+        toast.success(`Promo code ${updated.couponCode || updated.quote.appliedCoupon} applied.`);
       } else {
         toast.success('Promo code cleared.');
       }
@@ -391,7 +463,15 @@ const TravellerDetails = () => {
     }
     try {
       const updated = await acceptCheckoutTerms(draftId, true);
-      syncFromDraft(updated, true);
+      setDraft((prev) =>
+        prev
+          ? {
+              ...prev,
+              terms_accepted: Boolean(updated?.termsAccepted ?? true),
+              current_step: updated?.currentStep || 4,
+            }
+          : prev
+      );
       setStep(4);
     } catch (err) {
       toast.error(err?.message || 'Unable to record policy acceptance.');
@@ -610,7 +690,7 @@ const TravellerDetails = () => {
             <ArrowLeft size={15} /> Back to Package Details
           </button>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.86rem', color: '#00484b', fontWeight: 600 }}>
-            <Lock size={15} /> Secure Voyantra Checkout · Draft {draft.draft_id || draft.draftId}
+            <Lock size={15} /> Secure Voyantra Checkout
           </div>
         </div>
 
@@ -648,19 +728,12 @@ const TravellerDetails = () => {
                 </p>
 
                 {travellers.map((t, idx) => {
-                  const age = computeAgeOnDate(t.dateOfBirth, travelDate);
-                  const spec = getRequiredDocSpec(isInternational, age);
                   return (
                     <div key={idx} className="voy-co-traveller-box">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
                         <strong>
                           Traveller {idx + 1} · {idx === 0 ? 'Lead Traveller (Adult)' : t.category === 'child' ? 'Child' : 'Adult'}
                         </strong>
-                        {age !== null && (
-                          <span className="voy-co-status-pill is-uploaded">
-                            Age on departure: {age} yrs · {spec.categoryLabel}
-                          </span>
-                        )}
                       </div>
 
                       <div className="voy-co-form-grid">
@@ -684,6 +757,11 @@ const TravellerDetails = () => {
                             value={t.dateOfBirth}
                             onChange={(e) => updateTravellerField(idx, 'dateOfBirth', e.target.value)}
                           />
+                          {dobErrors[idx] && (
+                            <p style={{ color: '#b91c1c', fontSize: '0.78rem', margin: '4px 0 0' }}>
+                              {dobErrors[idx]}
+                            </p>
+                          )}
                         </div>
                         <div className="voy-co-field">
                           <label htmlFor={`td-gender-${idx}`}>Gender *</label>
@@ -1180,8 +1258,8 @@ const TravellerDetails = () => {
                 </div>
               )}
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>Taxes &amp; GST (5%)</span>
-                <strong>{formatINR(draft.quote?.gstAmount || 0)}</strong>
+                <span>Taxes &amp; GST ({draft.quote?.gstRatePercent || 5}%)</span>
+                <strong>{formatINR(draft.quote?.taxesAmount ?? draft.quote?.gstAmount ?? 0)}</strong>
               </div>
               <div
                 style={{
