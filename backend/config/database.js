@@ -52,6 +52,7 @@ export const connectMongo = async () => {
     .connect(uri, {
       dbName,
       serverSelectionTimeoutMS: 10000,
+      connectTimeoutMS: 10000,
       socketTimeoutMS: 45000,
       maxPoolSize: 10,
       minPoolSize: 2,

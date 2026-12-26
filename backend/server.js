@@ -23,20 +23,30 @@ import { notFoundHandler, errorHandler } from './middleware/errorMiddleware.js';
 dotenv.config();
 
 const app = express();
-const PORT = process.env.PORT || 5000;
+const PORT = Number(process.env.PORT || 5000);
+if (!Number.isInteger(PORT) || PORT <= 0 || PORT > 65535) {
+  throw new Error(`[Startup] Invalid PORT configuration: "${process.env.PORT}"`);
+}
+
+console.log(`[Startup] Initializing VOYANTRA backend (NODE_ENV=${process.env.NODE_ENV || 'development'}, PORT=${PORT})...`);
 
 app.set('trust proxy', 1);
 
-const normalizeOrigin = (origin) => String(origin || '').trim().replace(/\/+$/, '');
+const normalizeOrigin = (origin) =>
+  String(origin || '')
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .replace(/\/+$/, '');
 
 const envOrigins = String(process.env.CLIENT_URL || '')
   .split(',')
   .concat(String(process.env.CORS_ORIGINS || '').split(','))
+  .concat(String(process.env.VERCEL_PREVIEW_ORIGINS || '').split(','))
   .map(normalizeOrigin)
   .filter(Boolean);
 
 const devOrigins =
-  process.env.NODE_ENV === 'production'
+  process.env.NODE_ENV === 'production' && process.env.ALLOW_LOCALHOST_CORS !== 'true'
     ? []
     : [
         'http://localhost:5173',
@@ -53,6 +63,15 @@ const approvedOrigins = [
 ];
 
 const allowedOrigins = new Set(approvedOrigins);
+const trustedPreviewPattern = /^https:\/\/voyantra-[a-z0-9-]+-vishu-cc01\.vercel\.app$/i;
+
+const isOriginAllowed = (origin) => {
+  const normalized = normalizeOrigin(origin);
+  if (!normalized) return true;
+  if (allowedOrigins.has(normalized)) return true;
+  if (trustedPreviewPattern.test(normalized)) return true;
+  return false;
+};
 
 const corsOptions = {
   origin: (origin, callback) => {
@@ -60,7 +79,7 @@ const corsOptions = {
       return callback(null, true);
     }
     const normalized = normalizeOrigin(origin);
-    if (allowedOrigins.has(normalized)) {
+    if (isOriginAllowed(normalized)) {
       return callback(null, true);
     }
     const err = new Error(`Origin ${normalized} not allowed by CORS policy.`);
@@ -103,10 +122,21 @@ app.get('/', (_req, res) => {
   });
 });
 
-app.get('/api/health', (_req, res) => {
-  res.json({
+app.get('/api/health', async (_req, res) => {
+  const dbReady = mongoose.connection.readyState === 1;
+  if (!process.env.MONGODB_URI || !dbReady) {
+    return res.status(503).json({
+      success: false,
+      status: 'unavailable',
+      database: process.env.MONGODB_URI ? 'connecting_or_disconnected' : 'not_configured',
+      uptime: Math.round(process.uptime()),
+      timestamp: new Date().toISOString(),
+    });
+  }
+  return res.status(200).json({
     success: true,
     status: 'ok',
+    database: 'connected',
     uptime: Math.round(process.uptime()),
     timestamp: new Date().toISOString(),
   });
@@ -149,7 +179,12 @@ const ensureDatabaseReady = async (req, res, next) => {
 };
 
 app.use('/api', (req, res, next) => {
-  if (req.path === '/health' || req.path === '/ready') {
+  if (
+    req.path === '/health' ||
+    req.path === '/ready' ||
+    req.path === '/packages/checkout-config' ||
+    req.path.endsWith('/itinerary-pdf')
+  ) {
     return next();
   }
   return ensureDatabaseReady(req, res, next);
@@ -200,6 +235,7 @@ voyantraAi.mount(app, {
   },
 });
 
+console.log('[Startup] Registering API routes and error handlers...');
 app.use('/api', homeRoutes);
 app.use('/api', catalogRoutes);
 app.use('/api/packages', packageRoutes);
@@ -209,31 +245,38 @@ app.use('/api/wishlist', wishlistRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
+console.log('[Startup] API routes registered.');
 
-const startServer = async () => {
-  if (process.env.MONGODB_URI) {
-    try {
-      await connectMongo();
-    } catch (err) {
-      console.error('[Server] Initial MongoDB connection failed:', err.message);
-    }
-  } else {
-    console.warn('[Server] MONGODB_URI is not set; database-backed routes will return 503.');
-  }
-
+const startServer = () => {
+  console.log(`[Startup] Binding HTTP server on 0.0.0.0:${PORT}...`);
   const server = app.listen(PORT, '0.0.0.0', () => {
     console.log('Server running on port ' + PORT);
   });
 
+  if (process.env.MONGODB_URI) {
+    console.log('[Startup] Initiating non-blocking MongoDB Atlas connection...');
+    connectMongo()
+      .then(() => {
+        console.log('[Startup] MongoDB Atlas initialization complete.');
+      })
+      .catch((err) => {
+        console.error('[Server] Initial MongoDB connection failed:', err.message);
+      });
+  } else {
+    console.warn('[Server] MONGODB_URI is not set; database-backed routes and /api/health will return 503.');
+  }
+
   let guideWorkerInterval = null;
   if (process.env.NODE_ENV !== 'test') {
     const runGuideWorker = () => {
+      if (mongoose.connection.readyState !== 1) return;
       processDueGuideNotifications().catch((err) => {
         console.error('[GuideWorker] Error processing due guide notifications:', err.message);
       });
     };
     setTimeout(runGuideWorker, 15000);
     guideWorkerInterval = setInterval(runGuideWorker, 15 * 60 * 1000);
+    console.log('[Startup] Guide notification scheduler armed.');
   }
 
   const shutdown = async (signal) => {
