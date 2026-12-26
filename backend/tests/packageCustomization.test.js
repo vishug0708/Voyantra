@@ -4,6 +4,8 @@ import {
   calculateServerPackageQuote,
   createBookingDraft,
 } from '../services/packageCustomizationService.js';
+import * as homeService from '../services/homeService.js';
+import { Destination, Package } from '../config/database.js';
 
 test('Server quote calculates base, multi-hotel room upgrades, vehicle capacity, deduplicated activities, and 5% GST', () => {
   const quote = calculateServerPackageQuote({
@@ -82,4 +84,53 @@ test('Preview-only sample packages block reservation draft creation', async () =
       }),
     /preview fixture/i
   );
+});
+
+test('homeService exports searchPackages and getDestinationSuggestions and returns normalized packages', async () => {
+  assert.equal(typeof homeService.searchPackages, 'function');
+  assert.equal(typeof homeService.getDestinationSuggestions, 'function');
+
+  Destination.estimatedDocumentCount = async () => 1;
+  Destination.find = () => ({
+    sort: () => ({
+      limit: () => ({
+        lean: async () => [{ _id: 'd1', legacyId: 2, name: 'Goa', slug: 'goa', country: 'India', region: 'india' }],
+      }),
+    }),
+    lean: async () => [{ _id: 'd1', legacyId: 2, name: 'Goa', slug: 'goa', country: 'India', region: 'india' }],
+  });
+
+  Package.estimatedDocumentCount = async () => 1;
+  Package.find = () => ({
+    sort: () => ({
+      limit: () => ({
+        lean: async () => [
+          {
+            _id: 'p1',
+            legacyId: 103,
+            packageId: 'goa-coastal-escape',
+            title: 'Goa Coastal Escape',
+            slug: 'goa-coastal-escape',
+            region: 'india',
+            trip_style: 'Beach',
+            duration_days: 3,
+            duration_nights: 2,
+            base_price: 11999,
+            destination_id: 2,
+            is_active: 1,
+          },
+        ],
+      }),
+    }),
+  });
+
+  const suggestions = await homeService.getDestinationSuggestions('goa');
+  assert.equal(suggestions.length, 1);
+  assert.equal(suggestions[0].name, 'Goa');
+
+  const results = await homeService.searchPackages({ destination: 'Goa' });
+  assert.equal(results.length, 1);
+  assert.equal(results[0].title, 'Goa Coastal Escape');
+  assert.equal(results[0].destination_name, 'Goa');
+  assert.equal(results[0].base_price, 11999);
 });

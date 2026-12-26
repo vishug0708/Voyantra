@@ -1,4 +1,4 @@
-import {
+import mongoose, {
   Destination,
   Package,
   Hotel,
@@ -9,40 +9,86 @@ import {
 
 const escapeRegex = (str) => String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const ACTIVE_MATCH = {
+  $or: [{ isActive: true }, { is_active: 1 }, { is_active: true }],
+};
+
+const getRawCollection = (name) => mongoose.connection?.db?.collection(name) || null;
+
+const findFromModelOrRaw = async (Model, rawCollectionName, filter = {}, sort = {}) => {
+  const modelCount = await Model.estimatedDocumentCount().catch(() => 0);
+  if (modelCount > 0) {
+    let q = Model.find(filter);
+    if (Object.keys(sort).length) q = q.sort(sort);
+    return q.lean();
+  }
+  const rawCol = getRawCollection(rawCollectionName);
+  if (!rawCol) return [];
+  let cursor = rawCol.find(filter);
+  if (Object.keys(sort).length) cursor = cursor.sort(sort);
+  return cursor.toArray();
+};
+
 export const listDestinations = async ({ region = 'all', search = '' } = {}) => {
-  const query = { isActive: true };
+  const andConditions = [ACTIVE_MATCH];
   if (region === 'india' || region === 'international') {
-    query.region = region;
+    andConditions.push({ region });
   }
   if (search && search.trim()) {
     const rx = new RegExp(escapeRegex(search.trim()), 'i');
-    query.$or = [{ name: rx }, { country: rx }];
+    andConditions.push({ $or: [{ name: rx }, { country: rx }] });
   }
 
-  const [destinations, counts] = await Promise.all([
-    Destination.find(query).sort({ displayOrder: 1, legacyId: 1 }).lean(),
-    Package.aggregate([
-      { $match: { isActive: true } },
+  const filter = andConditions.length === 1 ? andConditions[0] : { $and: andConditions };
+  const destinations = await findFromModelOrRaw(Destination, 'destinations', filter, {
+    displayOrder: 1,
+    display_order: 1,
+    legacyId: 1,
+    id: 1,
+  });
+
+  const pkgCount = await Package.estimatedDocumentCount().catch(() => 0);
+  let countBySlug = new Map();
+  let countByDestId = new Map();
+
+  if (pkgCount > 0) {
+    const counts = await Package.aggregate([
+      { $match: ACTIVE_MATCH },
       { $group: { _id: '$destinationSlug', count: { $sum: 1 } } },
-    ]),
-  ]);
+    ]);
+    countBySlug = new Map(counts.map((c) => [String(c._id || '').toLowerCase(), c.count]));
+  } else {
+    const rawPkgs = getRawCollection('tour_packages');
+    if (rawPkgs) {
+      const counts = await rawPkgs
+        .aggregate([
+          { $match: ACTIVE_MATCH },
+          { $group: { _id: '$destination_id', count: { $sum: 1 } } },
+        ])
+        .toArray();
+      countByDestId = new Map(counts.map((c) => [Number(c._id), c.count]));
+    }
+  }
 
-  const countMap = new Map(counts.map((c) => [String(c._id || '').toLowerCase(), c.count]));
-
-  return destinations.map((d) => ({
-    id: d.legacyId || String(d._id),
-    name: d.name,
-    slug: d.slug,
-    country: d.country,
-    region: d.region,
-    state_or_province: d.stateOrProvince,
-    short_tagline: d.shortTagline,
-    description: d.description,
-    image_url: d.imageUrl,
-    is_featured: d.isFeatured,
-    display_order: d.displayOrder,
-    trip_count: countMap.get(String(d.slug || '').toLowerCase()) || 0,
-  }));
+  return destinations.map((d) => {
+    const numId = Number(d.id ?? d.legacyId);
+    const tripCount =
+      countBySlug.get(String(d.slug || '').toLowerCase()) ?? countByDestId.get(numId) ?? 0;
+    return {
+      id: d.legacyId ?? d.id ?? String(d._id),
+      name: d.name,
+      slug: d.slug,
+      country: d.country,
+      region: d.region,
+      state_or_province: d.stateOrProvince || d.state_or_province || null,
+      short_tagline: d.shortTagline || d.short_tagline || null,
+      description: d.description || null,
+      image_url: d.imageUrl || d.image_url || null,
+      is_featured: Boolean(d.isFeatured ?? d.is_featured),
+      display_order: d.displayOrder ?? d.display_order ?? 0,
+      trip_count: tripCount,
+    };
+  });
 };
 
 export const listTourPackages = async ({
@@ -51,84 +97,111 @@ export const listTourPackages = async ({
   search = '',
   userId = null,
 } = {}) => {
-  const query = { isActive: true };
+  const andConditions = [ACTIVE_MATCH];
 
   if (destination && destination.trim()) {
     const clean = destination.trim();
     const rx = new RegExp(escapeRegex(clean), 'i');
-    query.$or = [{ destinationName: rx }, { destinationSlug: clean.toLowerCase() }];
+    andConditions.push({
+      $or: [
+        { destinationName: rx },
+        { destination_name: rx },
+        { destinationSlug: clean.toLowerCase() },
+        { destination_slug: clean.toLowerCase() },
+        { title: rx },
+      ],
+    });
   }
 
   if (duration && Number(duration) > 0) {
-    query['duration.days'] = Number(duration);
+    const d = Number(duration);
+    andConditions.push({ $or: [{ 'duration.days': d }, { duration_days: d }] });
   }
 
   if (search && search.trim()) {
     const rx = new RegExp(escapeRegex(search.trim()), 'i');
-    query.$and = [{ $or: [{ title: rx }, { destinationName: rx }] }];
+    andConditions.push({ $or: [{ title: rx }, { destinationName: rx }, { destination_name: rx }] });
   }
 
-  const rows = await Package.find(query)
-    .sort({ isTrending: -1, trendingOrder: 1, legacyId: 1 })
-    .lean();
+  const filter = andConditions.length === 1 ? andConditions[0] : { $and: andConditions };
+  const rows = await findFromModelOrRaw(Package, 'tour_packages', filter, {
+    isTrending: -1,
+    is_trending: -1,
+    trendingOrder: 1,
+    trending_order: 1,
+    legacyId: 1,
+    id: 1,
+  });
 
   let wishlistedSet = new Set();
   if (userId && rows.length) {
     const wl = await Wishlist.find({
       userId,
-      packageKey: { $in: rows.map((p) => p.packageId) },
+      packageKey: { $in: rows.map((p) => String(p.packageId || p.id || p._id)) },
     })
       .select('packageKey')
-      .lean();
+      .lean()
+      .catch(() => []);
     wishlistedSet = new Set(wl.map((w) => w.packageKey));
   }
 
-  return rows.map((pkg) => ({
-    id: pkg.legacyId || pkg.packageId || String(pkg._id),
-    packageId: pkg.packageId,
-    title: pkg.title,
-    slug: pkg.slug,
-    subtitle: pkg.subtitle,
-    description: pkg.description,
-    region: pkg.region,
-    trip_style: pkg.tripStyle,
-    duration_days: pkg.duration?.days,
-    duration_nights: pkg.duration?.nights,
-    duration_label: pkg.duration?.label,
-    base_price: pkg.pricing?.adultPrice,
-    currency: pkg.pricing?.currency || 'INR',
-    hero_image_url: pkg.heroImageUrl,
-    is_trending: pkg.isTrending,
-    trending_order: pkg.trendingOrder,
-    destination_name: pkg.destinationName,
-    destination_slug: pkg.destinationSlug,
-    country: pkg.country,
-    inclusions: (pkg.inclusions || []).filter((i) => i.isIncluded !== false),
-    isWishlisted: wishlistedSet.has(pkg.packageId),
-  }));
+  return rows.map((pkg) => {
+    const idVal = pkg.legacyId ?? pkg.id ?? pkg.packageId ?? String(pkg._id);
+    return {
+      id: idVal,
+      packageId: pkg.packageId || pkg.slug || String(idVal),
+      title: pkg.title,
+      slug: pkg.slug,
+      subtitle: pkg.subtitle || null,
+      description: pkg.description || null,
+      region: pkg.region || 'india',
+      trip_style: pkg.tripStyle || pkg.trip_style || 'Adventure',
+      duration_days: Number(pkg.duration?.days ?? pkg.duration_days ?? 1),
+      duration_nights: Number(pkg.duration?.nights ?? pkg.duration_nights ?? 0),
+      duration_label: pkg.duration?.label || pkg.duration_label || '',
+      base_price: Number(pkg.pricing?.adultPrice ?? pkg.base_price ?? 0),
+      currency: pkg.pricing?.currency || pkg.currency || 'INR',
+      hero_image_url: pkg.heroImageUrl || pkg.hero_image_url || null,
+      is_trending: Boolean(pkg.isTrending ?? pkg.is_trending),
+      trending_order: pkg.trendingOrder ?? pkg.trending_order ?? 0,
+      destination_name: pkg.destinationName || pkg.destination_name || '',
+      destination_slug: pkg.destinationSlug || pkg.destination_slug || '',
+      country: pkg.country || 'India',
+      inclusions: (pkg.inclusions || []).filter((i) => i.isIncluded !== false && i.is_included !== 0),
+      isWishlisted: wishlistedSet.has(String(pkg.packageId || idVal)),
+    };
+  });
 };
 
 export const listHotels = async ({ region = 'all', minRating = 0 } = {}) => {
-  const query = { isActive: true };
+  const andConditions = [ACTIVE_MATCH];
   if (region === 'india' || region === 'international') {
-    query.region = region;
+    andConditions.push({ region });
   }
   if (minRating && Number(minRating) > 0) {
-    query.starRating = { $gte: Number(minRating) };
+    const r = Number(minRating);
+    andConditions.push({ $or: [{ starRating: { $gte: r } }, { star_rating: { $gte: r } }] });
   }
 
-  const rows = await Hotel.find(query).sort({ starRating: -1, legacyId: 1 }).lean();
+  const filter = andConditions.length === 1 ? andConditions[0] : { $and: andConditions };
+  const rows = await findFromModelOrRaw(Hotel, 'hotels', filter, {
+    starRating: -1,
+    star_rating: -1,
+    legacyId: 1,
+    id: 1,
+  });
+
   return rows.map((h) => ({
-    id: h.legacyId || String(h._id),
+    id: h.legacyId ?? h.id ?? String(h._id),
     name: h.name,
     slug: h.slug,
-    star_rating: h.starRating,
+    star_rating: h.starRating ?? h.star_rating,
     address: h.address,
-    image_url: h.imageUrl,
-    is_verified: h.isVerified,
-    destination_name: h.destinationName,
-    country: h.country,
-    region: h.region,
+    image_url: h.imageUrl || h.image_url,
+    is_verified: Boolean(h.isVerified ?? h.is_verified),
+    destination_name: h.destinationName || h.destination_name || '',
+    country: h.country || '',
+    region: h.region || 'india',
   }));
 };
 
@@ -138,50 +211,60 @@ export const listLocalGuides = async ({
   specialty = '',
   minRating = 0,
 } = {}) => {
-  const query = { isActive: true };
+  const andConditions = [ACTIVE_MATCH];
   if (region === 'india' || region === 'international') {
-    query.region = region;
+    andConditions.push({ region });
   }
   if (language && language.trim()) {
-    query.languages = new RegExp(escapeRegex(language.trim()), 'i');
+    andConditions.push({ languages: new RegExp(escapeRegex(language.trim()), 'i') });
   }
   if (specialty && specialty.trim()) {
-    query.specialty = new RegExp(escapeRegex(specialty.trim()), 'i');
+    const rx = new RegExp(escapeRegex(specialty.trim()), 'i');
+    andConditions.push({ $or: [{ specialty: rx }, { specialties: rx }] });
   }
   if (minRating && Number(minRating) > 0) {
-    query.rating = { $gte: Number(minRating) };
+    andConditions.push({ rating: { $gte: Number(minRating) } });
   }
 
-  const rows = await LocalGuide.find(query).sort({ rating: -1, legacyId: 1 }).lean();
+  const filter = andConditions.length === 1 ? andConditions[0] : { $and: andConditions };
+  const rows = await findFromModelOrRaw(LocalGuide, 'local_guides', filter, {
+    rating: -1,
+    legacyId: 1,
+    id: 1,
+  });
+
   return rows.map((lg) => ({
-    id: lg.legacyId || String(lg._id),
-    full_name: lg.fullName,
+    id: lg.legacyId ?? lg.id ?? String(lg._id),
+    full_name: lg.fullName || lg.full_name,
     languages: lg.languages,
-    specialties: lg.specialty,
-    daily_rate: lg.pricePerDay,
+    specialties: lg.specialty || lg.specialties,
+    daily_rate: lg.pricePerDay ?? lg.daily_rate,
     rating: lg.rating,
-    avatar_url: lg.avatarUrl,
-    is_verified: lg.isVerified,
-    city: lg.destinationName,
-    country: lg.country,
-    region: lg.region,
+    avatar_url: lg.avatarUrl || lg.avatar_url,
+    is_verified: Boolean(lg.isVerified ?? lg.is_verified),
+    city: lg.destinationName || lg.city || '',
+    country: lg.country || '',
+    region: lg.region || 'india',
   }));
 };
 
 export const listOffers = async ({ sort = 'discount' } = {}) => {
-  const sortOrder = sort === 'expiry' ? { validTo: 1 } : { discountValue: -1 };
-  const rows = await Offer.find({ isActive: true }).sort(sortOrder).lean();
+  const sortOrder =
+    sort === 'expiry'
+      ? { validTo: 1, valid_until: 1 }
+      : { discountValue: -1, discount_value: -1 };
+  const rows = await findFromModelOrRaw(Offer, 'offers', ACTIVE_MATCH, sortOrder);
   return rows.map((o) => ({
-    id: o.legacyId || String(o._id),
+    id: o.legacyId ?? o.id ?? String(o._id),
     title: o.title,
-    promo_code: o.code,
-    discount_type: o.discountType,
-    discount_value: o.discountValue,
-    max_discount: o.maxDiscount,
-    subtitle: o.description,
-    valid_from: o.validFrom,
-    valid_until: o.validTo,
-    is_active: o.isActive,
+    promo_code: o.code || o.promo_code,
+    discount_type: o.discountType || o.discount_type,
+    discount_value: o.discountValue ?? o.discount_value,
+    max_discount: o.maxDiscount ?? o.max_discount,
+    subtitle: o.description || o.subtitle,
+    valid_from: o.validFrom || o.valid_from,
+    valid_until: o.validTo || o.valid_until,
+    is_active: Boolean(o.isActive ?? o.is_active),
   }));
 };
 

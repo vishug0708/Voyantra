@@ -108,41 +108,59 @@ export const fetchDatabasePackageByIdOrSlug = async (packageId) => {
 
   const orConditions = [{ packageId: key }, { slug: key.toLowerCase() }];
   if (/^\d+$/.test(key)) {
-    orConditions.push({ legacyId: Number(key) });
+    orConditions.push({ legacyId: Number(key) }, { id: Number(key) });
   }
   if (mongoose.Types.ObjectId.isValid(key)) {
     orConditions.push({ _id: key });
   }
 
-  const pkg = await Package.findOne({ isActive: true, $or: orConditions }).lean();
+  let pkg = await Package.findOne({
+    $and: [
+      { $or: [{ isActive: true }, { is_active: 1 }, { is_active: true }] },
+      { $or: orConditions },
+    ],
+  }).lean();
+
+  if (!pkg && mongoose.connection?.db) {
+    const rawCol = mongoose.connection.db.collection('tour_packages');
+    pkg = await rawCol.findOne({
+      $and: [
+        { $or: [{ isActive: true }, { is_active: 1 }, { is_active: true }] },
+        { $or: orConditions },
+      ],
+    });
+  }
+
   if (!pkg) return null;
 
+  const idVal = pkg.legacyId ?? pkg.id ?? pkg.packageId ?? String(pkg._id);
+
   return {
-    id: pkg.legacyId || pkg.packageId || String(pkg._id),
-    packageId: pkg.packageId,
+    id: idVal,
+    packageId: pkg.packageId || pkg.slug || String(idVal),
     title: pkg.title,
     slug: pkg.slug,
     subtitle: pkg.subtitle,
     description: pkg.description,
     region: pkg.region,
-    trip_style: pkg.tripStyle,
-    duration_days: pkg.duration?.days,
-    duration_nights: pkg.duration?.nights,
-    duration_label: pkg.duration?.label,
-    base_price: pkg.pricing?.adultPrice,
-    currency: pkg.pricing?.currency || 'INR',
-    hero_image_url: pkg.heroImageUrl,
-    cancellation_policy: pkg.policies?.cancellationPolicy || null,
-    destination_name: pkg.destinationName,
-    destination_slug: pkg.destinationSlug,
+    trip_style: pkg.tripStyle || pkg.trip_style,
+    duration_days: pkg.duration?.days ?? pkg.duration_days,
+    duration_nights: pkg.duration?.nights ?? pkg.duration_nights,
+    duration_label: pkg.duration?.label || pkg.duration_label,
+    base_price: pkg.pricing?.adultPrice ?? pkg.base_price,
+    currency: pkg.pricing?.currency || pkg.currency || 'INR',
+    hero_image_url: pkg.heroImageUrl || pkg.hero_image_url,
+    cancellation_policy: pkg.policies?.cancellationPolicy || pkg.cancellation_policy || null,
+    destination_name: pkg.destinationName || pkg.destination_name,
+    destination_slug: pkg.destinationSlug || pkg.destination_slug,
     country: pkg.country,
     inclusions: pkg.inclusions || [],
     itinerary: (pkg.itinerary || []).map((d) => ({
-      day_number: d.dayNumber,
+      day_number: d.dayNumber ?? d.day_number,
       title: d.title,
       description: d.description,
-      meals_included: d.mealsIncluded,
-      stay_info: d.stayInfo,
+      meals_included: d.mealsIncluded ?? d.meals_included,
+      stay_info: d.stayInfo ?? d.stay_info,
     })),
     images: (pkg.images || []).map((url, idx) => ({
       image_url: url,
