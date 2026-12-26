@@ -168,6 +168,7 @@ export const loginWithPassword = async ({
   ipAddress = null,
   userAgent = null,
 }) => {
+  const t0 = Date.now();
   const cleanId = String(identifier || '').trim().toLowerCase();
   if (!cleanId || !password) {
     throw new AppError('Email/username and password are required.', 400);
@@ -178,6 +179,7 @@ export const loginWithPassword = async ({
   })
     .select('+passwordHash +password_hash')
     .lean();
+  const tLookup = Date.now();
 
   const storedHash = user?.passwordHash || user?.password_hash;
   if (!user || !storedHash) {
@@ -206,8 +208,9 @@ export const loginWithPassword = async ({
   }
 
   const passwordValid = await bcrypt.compare(password, storedHash);
+  const tBcrypt = Date.now();
   if (!passwordValid) {
-    await recordLoginAttempt({
+    recordLoginAttempt({
       userId: user._id,
       identifier: cleanId,
       authMethod: 'password',
@@ -220,7 +223,13 @@ export const loginWithPassword = async ({
   }
 
   const { token } = await createUserSession({ user, rememberMe, ipAddress, userAgent });
-  await recordLoginAttempt({
+  const tSession = Date.now();
+  if (process.env.NODE_ENV !== 'test') {
+    console.log(
+      `[Auth] Password login timing: lookup=${tLookup - t0}ms bcrypt=${tBcrypt - tLookup}ms session=${tSession - tBcrypt}ms total=${tSession - t0}ms`
+    );
+  }
+  recordLoginAttempt({
     userId: user._id,
     identifier: cleanId,
     authMethod: 'password',
@@ -229,7 +238,7 @@ export const loginWithPassword = async ({
     userAgent,
   });
 
-  return { token, user: sanitizeUser(user) };
+  return { token, user: sanitizeUser(user), rememberMe: Boolean(rememberMe) };
 };
 
 export const initiateRegistration = async ({

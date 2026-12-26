@@ -92,6 +92,16 @@ export const closeDatabasePool = async () => {
 
 const userSchema = new mongoose.Schema(
   {
+    _id: {
+      type: mongoose.Schema.Types.Mixed,
+      default: () => new mongoose.Types.ObjectId(),
+      validate: {
+        validator: (v) =>
+          mongoose.Types.ObjectId.isValid(String(v)) ||
+          (typeof v === 'number' && Number.isInteger(v) && v > 0),
+        message: 'Invalid user ID.',
+      },
+    },
     legacyId: { type: Number, index: { unique: true, sparse: true } },
     id: { type: Number, index: { sparse: true } },
     fullName: { type: String, required: true, trim: true, maxlength: 120 },
@@ -347,7 +357,7 @@ const travelCategorySchema = new mongoose.Schema(
 const travelAgencySchema = new mongoose.Schema(
   {
     legacyId: { type: Number, index: { unique: true, sparse: true } },
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    userId: userIdRefField(false),
     agencyName: { type: String, required: true, trim: true },
     slug: { type: String, required: true, trim: true, lowercase: true, unique: true },
     city: { type: String, default: null },
@@ -362,7 +372,7 @@ const travelAgencySchema = new mongoose.Schema(
 const hotelSchema = new mongoose.Schema(
   {
     legacyId: { type: Number, index: { unique: true, sparse: true } },
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    userId: userIdRefField(false),
     destinationId: { type: mongoose.Schema.Types.ObjectId, ref: 'Destination', default: null, index: true },
     legacyDestinationId: { type: Number, default: null },
     destinationName: { type: String, default: '' },
@@ -406,7 +416,7 @@ const hotelSchema = new mongoose.Schema(
 const localGuideSchema = new mongoose.Schema(
   {
     legacyId: { type: Number, index: { unique: true, sparse: true } },
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    userId: userIdRefField(false),
     destinationId: { type: mongoose.Schema.Types.ObjectId, ref: 'Destination', default: null, index: true },
     legacyDestinationId: { type: Number, default: null },
     destinationName: { type: String, default: '' },

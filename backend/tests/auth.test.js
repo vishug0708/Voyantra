@@ -503,4 +503,77 @@ test('EmailOtpVerification and UserSession accept both numeric _id=1 and ObjectI
   const otpRes = await authService.sendUserLoginOtp({ email: 'num1@voyantra.in' });
   assert.ok(otpRes.challengeId);
   assert.equal(state.otps[state.otps.length - 1].userId, 1);
+
+  // Full OTP verification for numeric _id=1 user + reuse rejection
+  const known = await otpService.createOtpChallenge({
+    email: 'num1@voyantra.in',
+    purpose: 'login',
+    userId: 1,
+  });
+  const loginResult = await authService.verifyUserLoginOtp({
+    challengeId: known.challengeId,
+    email: 'num1@voyantra.in',
+    otp: known.otp,
+  });
+  assert.equal(loginResult.user.id, '1');
+  assert.ok(loginResult.token);
+
+  await assert.rejects(
+    () =>
+      authService.verifyUserLoginOtp({
+        challengeId: known.challengeId,
+        email: 'num1@voyantra.in',
+        otp: known.otp,
+      }),
+    /already used|invalid/i
+  );
+});
+
+test('Leading-zero OTPs, resend invalidation, and concurrent logins work cleanly', async () => {
+  await setupMockMongoose();
+
+  // Leading-zero OTP digest verification
+  const leadingZeroOtp = '004812';
+  const digest = otpService.computeOtpDigest({
+    challengeId: 'ch-zero-1',
+    email: 'vishu@gmail.com',
+    purpose: 'login',
+    otp: leadingZeroOtp,
+  });
+  assert.equal(typeof digest, 'string');
+  assert.equal(digest.length, 64);
+
+  // Resend invalidates previous OTP challenge
+  const first = await otpService.createOtpChallenge({
+    email: 'vishu@gmail.com',
+    purpose: 'login',
+  });
+  const second = await otpService.createOtpChallenge({
+    email: 'vishu@gmail.com',
+    purpose: 'login',
+  });
+  assert.notEqual(first.challengeId, second.challengeId);
+  await assert.rejects(
+    () =>
+      otpService.verifyAndConsumeOtp({
+        challengeId: first.challengeId,
+        email: 'vishu@gmail.com',
+        purpose: 'login',
+        otp: first.otp,
+      }),
+    /already used|invalid/i
+  );
+
+  // Concurrent logins + rememberMe
+  const concurrent = await Promise.all(
+    Array.from({ length: 5 }, () =>
+      authService.loginWithPassword({
+        identifier: 'vishu@gmail.com',
+        password: 'VoyantraLongPassphrase2026!',
+        rememberMe: true,
+      })
+    )
+  );
+  assert.equal(concurrent.length, 5);
+  assert.ok(concurrent.every((r) => r.token && r.rememberMe === true));
 });

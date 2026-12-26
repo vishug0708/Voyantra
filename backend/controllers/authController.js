@@ -29,7 +29,7 @@ export const login = async (req, res, next) => {
       ipAddress: req.ip,
       userAgent: req.get('user-agent'),
     });
-    res.cookie('voyantra_token', result.token, buildCookieOptions(result.rememberMe));
+    res.cookie('voyantra_token', result.token, buildCookieOptions(Boolean(rememberMe)));
     res.json({ success: true, data: result });
   } catch (error) {
     next(error);

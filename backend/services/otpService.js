@@ -21,7 +21,7 @@ export const maskEmail = (email) => {
   return `${visible}****@${domain}`;
 };
 
-export const generateSixDigitOtp = () => String(crypto.randomInt(100000, 1000000));
+export const generateSixDigitOtp = () => String(crypto.randomInt(0, 1000000)).padStart(6, '0');
 
 export const computeOtpDigest = ({ challengeId, email, purpose, otp }) => {
   const payload = `${challengeId}:${String(email).trim().toLowerCase()}:${purpose}:${otp}`;

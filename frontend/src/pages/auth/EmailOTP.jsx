@@ -5,7 +5,7 @@ import GoogleAuthButton from './GoogleAuthButton';
 import './EmailOTP.css';
 
 const EmailOTP = () => {
-  const { setAuthModalView, sendLoginOtp, otpContext } = useAuth();
+  const { setAuthModalView, sendLoginOtp, otpContext, setOtpContext } = useAuth();
   const [email, setEmail] = useState(otpContext?.email || '');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -65,7 +65,11 @@ const EmailOTP = () => {
               placeholder="Enter your registered email address"
               value={email}
               onChange={(e) => {
-                setEmail(e.target.value);
+                const nextVal = e.target.value;
+                setEmail(nextVal);
+                if (otpContext && otpContext.email !== nextVal.trim().toLowerCase()) {
+                  setOtpContext(null);
+                }
                 if (error) setError('');
               }}
               autoComplete="email"
