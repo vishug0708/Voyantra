@@ -157,7 +157,7 @@ export const verifyAndConsumeOtp = async ({
   const consumed = await EmailOtpVerification.findOneAndUpdate(
     { _id: record._id, consumedAt: null },
     { $set: { consumedAt: new Date() }, $inc: { attempts: 1 } },
-    { new: true }
+    { returnDocument: 'after' }
   );
 
   if (!consumed) {

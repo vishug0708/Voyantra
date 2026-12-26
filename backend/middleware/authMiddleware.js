@@ -38,7 +38,7 @@ const fetchVerifiedUser = async (userId, sessionId = null) => {
   if (sessionId) {
     const activeSession = await UserSession.findOne({
       sessionId,
-      userId: user._id,
+      userId: { $in: [user._id, String(user._id)] },
       revokedAt: null,
       expiresAt: { $gt: new Date() },
     })

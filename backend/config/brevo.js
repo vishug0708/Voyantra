@@ -1,9 +1,6 @@
 import axios from 'axios';
 import nodemailer from 'nodemailer';
-import dotenv from 'dotenv';
 import { AppError } from '../middleware/errorMiddleware.js';
-
-dotenv.config();
 
 const BREVO_API_URL = 'https://api.brevo.com/v3/smtp/email';
 

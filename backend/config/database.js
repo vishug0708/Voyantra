@@ -885,7 +885,7 @@ const runMigrationCli = async () => {
                 emailVerifiedAt: row.email_verified_at || null,
               },
             },
-            { upsert: true, new: true }
+            { upsert: true, returnDocument: 'after' }
           );
           userIdMap.set(Number(row.id), saved._id);
         }
@@ -913,7 +913,7 @@ const runMigrationCli = async () => {
                 isActive: row.is_active !== 0,
               },
             },
-            { upsert: true, new: true }
+            { upsert: true, returnDocument: 'after' }
           );
           destIdMap.set(Number(row.id), saved._id);
         }
@@ -957,7 +957,7 @@ const runMigrationCli = async () => {
                 isActive: row.is_active !== 0,
               },
             },
-            { upsert: true, new: true }
+            { upsert: true, returnDocument: 'after' }
           );
           pkgIdMap.set(Number(row.id), saved._id);
         }

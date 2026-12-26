@@ -311,7 +311,7 @@ export const initiateRegistration = async ({
         expiresAt,
       },
     },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
 
   const otpChallenge = await otpService.createOtpChallenge({

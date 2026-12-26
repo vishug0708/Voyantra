@@ -56,3 +56,28 @@ test('mounted handlers return 404 for unknown packages and 422 for malformed dat
   assert.equal(await fn({params:{id:'bad'}},res),422)
  }
 })
+
+test('mount before Atlas is ready, serve after connection and recover after disconnect',async()=>{
+ const store=new Map()
+ let ready=false,calls=0,handler
+ const db={collection(name){
+  calls++
+  if(!ready)throw Error('Database connection unavailable.')
+  assert.equal(name,'voyantra_ai_drafts')
+  return {
+   findOne:async q=>store.get(q._id),
+   updateOne:async(q,u)=>store.set(q._id,u.$set)
+  }
+ }}
+ const p=examples[0]
+ mount({get(path,guard,fn){handler=fn},post(){}},
+  {db,guard:()=>{},run:draft,lookup:async()=>p})
+ assert.equal(calls,0)
+ const request=()=>handler({params:{id:p.id}},{set(){},json:x=>x})
+ ready=true
+ assert.equal((await request()).source,'generated')
+ ready=false
+ assert.equal((await request()).reason,'cache_unavailable')
+ ready=true
+ assert.equal((await request()).source,'cache')
+})

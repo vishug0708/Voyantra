@@ -48,14 +48,14 @@ async function generate(p){
 }
 // Pass the connected native Db, e.g. mongoose.connection.db.
 function mongoCache(db){
- const c=db.collection('voyantra_ai_drafts')
+ const drafts=()=>db.collection('voyantra_ai_drafts')
  return {
   async get(key){
-   const row=await c.findOne({_id:key},{projection:{payload:1}})
+   const row=await drafts().findOne({_id:key},{projection:{payload:1}})
    return row?.payload
   },
   async put(key,id,data){
-   await c.updateOne({_id:key},{$set:{packageId:id,payload:data,generatedAt:new Date()}},{upsert:true})
+   await drafts().updateOne({_id:key},{$set:{packageId:id,payload:data,generatedAt:new Date()}},{upsert:true})
   }
  }
 }

@@ -4,12 +4,11 @@ import helmet from 'helmet';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { createRequire } from 'module';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import mongoose, {
   connectMongo,
   testDatabaseConnection,
   closeDatabasePool,
-  AiPackageDraft,
 } from './config/database.js';
 import homeRoutes from './routes/homeRoutes.js';
 import authRoutes from './routes/authRoutes.js';
@@ -31,15 +30,24 @@ const normalizeOrigin = (origin) => String(origin || '').trim().replace(/\/+$/, 
 
 const envOrigins = String(process.env.CLIENT_URL || '')
   .split(',')
+  .concat(String(process.env.CORS_ORIGINS || '').split(','))
   .map(normalizeOrigin)
   .filter(Boolean);
 
+const devOrigins =
+  process.env.NODE_ENV === 'production'
+    ? []
+    : [
+        'http://localhost:5173',
+        'http://localhost:4173',
+        'http://127.0.0.1:5173',
+        'http://127.0.0.1:4173',
+      ];
+
 const approvedOrigins = [
   'https://voyantra-self.vercel.app',
-  'http://localhost:5173',
-  'http://localhost:4173',
-  'http://127.0.0.1:5173',
-  'http://127.0.0.1:4173',
+  'https://voyantra-p7k7m9wb9-vishu-cc01.vercel.app',
+  ...devOrigins,
   ...envOrigins,
 ];
 

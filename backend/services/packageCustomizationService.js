@@ -297,7 +297,7 @@ export const upsertCustomizationDraft = async (userId, packageKey, payload) => {
         state: state || {},
       },
     },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   ).lean();
 };
 

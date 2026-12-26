@@ -1,8 +1,5 @@
 import crypto from 'crypto';
 import Razorpay from 'razorpay';
-import dotenv from 'dotenv';
-
-dotenv.config();
 
 const keyId = process.env.RAZORPAY_KEY_ID || '';
 const keySecret = process.env.RAZORPAY_KEY_SECRET || '';
