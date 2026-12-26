@@ -190,6 +190,7 @@ const DOC_TYPE_LABELS = {
   voter_id: 'Voter ID',
   birth_certificate: 'Birth Certificate',
   assisted_alternate: 'School / Alternate ID',
+  sample_document: 'Uploaded Document',
 };
 
 const TravellerDetails = () => {
@@ -210,6 +211,7 @@ const TravellerDetails = () => {
 
   const [docChoices, setDocChoices] = useState({});
   const [uploadState, setUploadState] = useState({});
+  const [dragKey, setDragKey] = useState('');
 
   const [couponInput, setCouponInput] = useState('');
   const [applyingCoupon, setApplyingCoupon] = useState(false);
@@ -338,11 +340,13 @@ const TravellerDetails = () => {
     return null;
   };
 
+  const allowSampleDocs = Boolean(draft?.allow_sample_documents);
+
   const handleFileUpload = async (travellerIndex, side, file, spec) => {
     if (!file) return;
-    const validTypes = ['image/jpeg', 'image/png', 'application/pdf'];
+    const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
     if (!validTypes.includes(file.type)) {
-      toast.error('Only JPG, PNG, or PDF files are accepted.');
+      toast.error('Only JPG, JPEG, PNG, WEBP, or PDF files are accepted.');
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
@@ -351,38 +355,52 @@ const TravellerDetails = () => {
     }
 
     const meta = docChoices[travellerIndex] || {};
-    const docType = meta.docType || spec.defaultType;
-    if (side === 'front' && spec.requiresNumber && !String(meta.docNumber || '').trim()) {
-      toast.error(`Please enter the ${DOC_TYPE_LABELS[docType] || 'document'} number before uploading.`);
-      return;
-    }
-    if (side === 'front' && spec.requiresExpiry && !String(meta.expiryDate || '').trim()) {
-      toast.error('Please enter the passport expiry date before uploading.');
-      return;
+    const docType = allowSampleDocs ? 'sample_document' : meta.docType || spec.defaultType;
+    if (!allowSampleDocs) {
+      if (side === 'front' && spec.requiresNumber && !String(meta.docNumber || '').trim()) {
+        toast.error(`Please enter the ${DOC_TYPE_LABELS[docType] || 'document'} number before uploading.`);
+        return;
+      }
+      if (side === 'front' && spec.requiresExpiry && !String(meta.expiryDate || '').trim()) {
+        toast.error('Please enter the passport expiry date before uploading.');
+        return;
+      }
     }
 
     const key = `${travellerIndex}-${side}`;
-    setUploadState((prev) => ({ ...prev, [key]: { status: 'UPLOADING', progress: 15, error: '' } }));
+    const previewUrl = file.type.startsWith('image/') ? URL.createObjectURL(file) : '';
+    setUploadState((prev) => ({
+      ...prev,
+      [key]: { status: 'UPLOADING', progress: 15, error: '', previewUrl, fileName: file.name, lastFile: file, spec },
+    }));
 
     const formData = new FormData();
     formData.append('file', file);
     formData.append('travellerIndex', String(travellerIndex));
     formData.append('docType', docType);
     formData.append('side', side);
-    if (meta.docNumber) formData.append('maskedLast4', meta.docNumber);
-    if (isInternational) formData.append('issuingCountry', travellers[travellerIndex]?.nationality || 'India');
-    if (meta.expiryDate) formData.append('passportExpiry', meta.expiryDate);
-    if (spec.requiresGuardianConsent) formData.append('guardianConsent', 'true');
+    if (!allowSampleDocs) {
+      if (meta.docNumber) formData.append('maskedLast4', meta.docNumber);
+      if (isInternational) formData.append('issuingCountry', travellers[travellerIndex]?.nationality || 'India');
+      if (meta.expiryDate) formData.append('passportExpiry', meta.expiryDate);
+      if (spec.requiresGuardianConsent) formData.append('guardianConsent', 'true');
+    }
 
     try {
       const updated = await uploadCheckoutDocument(draftId, formData, {
         onUploadProgress: (evt) => {
           if (!evt.total) return;
           const pct = Math.min(95, Math.round((evt.loaded * 100) / evt.total));
-          setUploadState((prev) => ({ ...prev, [key]: { status: 'UPLOADING', progress: pct, error: '' } }));
+          setUploadState((prev) => ({
+            ...prev,
+            [key]: { ...(prev[key] || {}), status: 'UPLOADING', progress: pct, error: '' },
+          }));
         },
       });
-      setUploadState((prev) => ({ ...prev, [key]: { status: 'UPLOADED', progress: 100, error: '' } }));
+      setUploadState((prev) => ({
+        ...prev,
+        [key]: { ...(prev[key] || {}), status: 'UPLOADED', progress: 100, error: '' },
+      }));
       if (updated?.document) {
         setDraft((prev) => {
           if (!prev) return prev;
@@ -393,10 +411,13 @@ const TravellerDetails = () => {
           return { ...prev, documents: prevDocs, current_step: updated.currentStep || prev.current_step };
         });
       }
-      toast.success(`Document uploaded for Traveller ${travellerIndex + 1}.`);
+      toast.success(`Uploaded successfully for Traveller ${travellerIndex + 1}.`);
     } catch (err) {
       const msg = err?.message || 'Document upload failed.';
-      setUploadState((prev) => ({ ...prev, [key]: { status: 'UPLOAD_FAILED', progress: 0, error: msg } }));
+      setUploadState((prev) => ({
+        ...prev,
+        [key]: { ...(prev[key] || {}), status: 'UPLOAD_FAILED', progress: 0, error: msg },
+      }));
       toast.error(msg);
     }
   };
@@ -407,6 +428,9 @@ const TravellerDetails = () => {
       setDraft((prev) => (prev ? { ...prev, documents: updated?.documents || [] } : prev));
       setUploadState((prev) => {
         const next = { ...prev };
+        if (next[`${travellerIndex}-${side}`]?.previewUrl) {
+          URL.revokeObjectURL(next[`${travellerIndex}-${side}`].previewUrl);
+        }
         delete next[`${travellerIndex}-${side}`];
         return next;
       });
@@ -421,14 +445,15 @@ const TravellerDetails = () => {
     const docs = Array.isArray(draft?.documents) ? draft.documents : [];
 
     return travellers.every((t, idx) => {
-      const age = computeAgeOnDate(t.dateOfBirth, travelDate);
-      const spec = getRequiredDocSpec(isInternational, age);
       const entry = docs.find((d) => Number(d.travellerIndex) === Number(idx));
       if (!entry?.sides?.front) return false;
+      if (allowSampleDocs) return true;
+      const age = computeAgeOnDate(t.dateOfBirth, travelDate);
+      const spec = getRequiredDocSpec(isInternational, age);
       if (spec.backRequired && !entry?.sides?.back) return false;
       return true;
     });
-  }, [travellers, draft, travelDate, isInternational]);
+  }, [travellers, draft, travelDate, isInternational, allowSampleDocs]);
 
   const handleApplyCoupon = async (e) => {
     e.preventDefault();
@@ -856,12 +881,24 @@ const TravellerDetails = () => {
                   Document Upload
                 </h1>
                 <p style={{ color: '#606060', fontSize: '0.9rem', marginBottom: 18 }}>
-                  Documents are automatically validated (JPG, PNG, or PDF up to 5 MB) with zero waiting period.
+                  Upload one file per traveller (JPG, JPEG, PNG, WEBP, or PDF up to 5 MB). Drag and drop or browse files.
                 </p>
 
                 {travellers.map((t, idx) => {
                   const age = computeAgeOnDate(t.dateOfBirth, travelDate);
-                  const spec = getRequiredDocSpec(isInternational, age);
+                  const spec = allowSampleDocs
+                    ? {
+                        categoryLabel: 'Traveller Document',
+                        allowedTypes: ['sample_document'],
+                        defaultType: 'sample_document',
+                        requiresNumber: false,
+                        requiresExpiry: false,
+                        requiresGuardianConsent: false,
+                        sides: ['front'],
+                        backRequired: false,
+                        hint: 'Upload one image or PDF file (JPG, JPEG, PNG, WEBP, PDF · max 5 MB).',
+                      }
+                    : getRequiredDocSpec(isInternational, age);
                   const meta = docChoices[idx] || {};
                   const selectedType = meta.docType || spec.defaultType;
 
@@ -869,118 +906,175 @@ const TravellerDetails = () => {
                     <div key={idx} className="voy-co-traveller-box">
                       <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
                         <strong>
-                          {t.fullName || `Traveller ${idx + 1}`} ({age !== null ? `${age} yrs` : t.category})
+                          {t.fullName || `Traveller ${idx + 1}`}
                         </strong>
-                        <span style={{ fontSize: '0.8rem', color: '#00484b', fontWeight: 600 }}>
-                          {spec.categoryLabel}
-                        </span>
+                        {!allowSampleDocs && (
+                          <span style={{ fontSize: '0.8rem', color: '#00484b', fontWeight: 600 }}>
+                            {spec.categoryLabel}
+                          </span>
+                        )}
                       </div>
                       <p style={{ fontSize: '0.82rem', color: '#606060', marginBottom: 12 }}>{spec.hint}</p>
 
-                      <div className="voy-co-form-grid" style={{ marginBottom: 12 }}>
-                        <div className="voy-co-field">
-                          <label htmlFor={`doc-type-${idx}`}>Document Type</label>
-                          <select
-                            id={`doc-type-${idx}`}
-                            value={selectedType}
-                            onChange={(e) =>
-                              setDocChoices((p) => ({
-                                ...p,
-                                [idx]: { ...(p[idx] || {}), docType: e.target.value },
-                              }))
-                            }
-                          >
-                            {spec.allowedTypes.map((dt) => (
-                              <option key={dt} value={dt}>
-                                {DOC_TYPE_LABELS[dt] || dt}
-                              </option>
-                            ))}
-                          </select>
+                      {!allowSampleDocs && (
+                        <div className="voy-co-form-grid" style={{ marginBottom: 12 }}>
+                          <div className="voy-co-field">
+                            <label htmlFor={`doc-type-${idx}`}>Document Type</label>
+                            <select
+                              id={`doc-type-${idx}`}
+                              value={selectedType}
+                              onChange={(e) =>
+                                setDocChoices((p) => ({
+                                  ...p,
+                                  [idx]: { ...(p[idx] || {}), docType: e.target.value },
+                                }))
+                              }
+                            >
+                              {spec.allowedTypes.map((dt) => (
+                                <option key={dt} value={dt}>
+                                  {DOC_TYPE_LABELS[dt] || dt}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          {spec.requiresNumber && (
+                            <div className="voy-co-field">
+                              <label htmlFor={`doc-num-${idx}`}>
+                                {DOC_TYPE_LABELS[selectedType] || 'Document'} Number *
+                              </label>
+                              <input
+                                id={`doc-num-${idx}`}
+                                value={meta.docNumber || ''}
+                                onChange={(e) =>
+                                  setDocChoices((p) => ({
+                                    ...p,
+                                    [idx]: { ...(p[idx] || {}), docNumber: e.target.value },
+                                  }))
+                                }
+                                placeholder="Enter ID / Passport number"
+                              />
+                            </div>
+                          )}
+
+                          {spec.requiresExpiry && (
+                            <div className="voy-co-field">
+                              <label htmlFor={`doc-exp-${idx}`}>Passport Expiry Date *</label>
+                              <input
+                                id={`doc-exp-${idx}`}
+                                type="date"
+                                value={meta.expiryDate || ''}
+                                onChange={(e) =>
+                                  setDocChoices((p) => ({
+                                    ...p,
+                                    [idx]: { ...(p[idx] || {}), expiryDate: e.target.value },
+                                  }))
+                                }
+                              />
+                            </div>
+                          )}
                         </div>
-
-                        {spec.requiresNumber && (
-                          <div className="voy-co-field">
-                            <label htmlFor={`doc-num-${idx}`}>
-                              {DOC_TYPE_LABELS[selectedType] || 'Document'} Number *
-                            </label>
-                            <input
-                              id={`doc-num-${idx}`}
-                              value={meta.docNumber || ''}
-                              onChange={(e) =>
-                                setDocChoices((p) => ({
-                                  ...p,
-                                  [idx]: { ...(p[idx] || {}), docNumber: e.target.value },
-                                }))
-                              }
-                              placeholder="Enter ID / Passport number"
-                            />
-                          </div>
-                        )}
-
-                        {spec.requiresExpiry && (
-                          <div className="voy-co-field">
-                            <label htmlFor={`doc-exp-${idx}`}>Passport Expiry Date *</label>
-                            <input
-                              id={`doc-exp-${idx}`}
-                              type="date"
-                              value={meta.expiryDate || ''}
-                              onChange={(e) =>
-                                setDocChoices((p) => ({
-                                  ...p,
-                                  [idx]: { ...(p[idx] || {}), expiryDate: e.target.value },
-                                }))
-                              }
-                            />
-                          </div>
-                        )}
-                      </div>
+                      )}
 
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                         {spec.sides.map((side) => {
                           const docRec = getTravellerDocRecord(idx, side);
-                          const uState = uploadState[`${idx}-${side}`];
+                          const key = `${idx}-${side}`;
+                          const uState = uploadState[key];
                           const isUploaded = docRec?.status === 'UPLOADED';
                           const isUploading = uState?.status === 'UPLOADING';
+                          const isFailed = uState?.status === 'UPLOAD_FAILED';
 
                           return (
-                            <div key={side} className="voy-co-upload-drop">
-                              <div>
-                                <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>
-                                  {side === 'front' ? 'Front Page / Primary Document *' : 'Back Page (Optional)'}
-                                </div>
-                                <div style={{ fontSize: '0.78rem', color: '#606060' }}>
-                                  {isUploaded
-                                    ? `${docRec.originalFileName || 'Document'} · ${DOC_TYPE_LABELS[docRec.docType] || docRec.docType}`
-                                    : isUploading
-                                    ? `Uploading... ${uState.progress}%`
-                                    : uState?.error || 'Accepted: JPG, PNG, PDF (max 5 MB)'}
+                            <div
+                              key={side}
+                              className="voy-co-upload-drop"
+                              style={{
+                                borderColor: dragKey === key ? '#00484b' : undefined,
+                                background: dragKey === key ? '#eaf7f4' : undefined,
+                              }}
+                              onDragOver={(e) => {
+                                e.preventDefault();
+                                setDragKey(key);
+                              }}
+                              onDragLeave={() => setDragKey('')}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                setDragKey('');
+                                const dropped = e.dataTransfer?.files?.[0];
+                                if (dropped) handleFileUpload(idx, side, dropped, spec);
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: '1 1 220px' }}>
+                                {uState?.previewUrl ? (
+                                  <img
+                                    src={uState.previewUrl}
+                                    alt="Preview"
+                                    style={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 8, border: '1px solid #d5dad9' }}
+                                  />
+                                ) : isUploaded ? (
+                                  <FileText size={28} color="#00484b" />
+                                ) : null}
+                                <div style={{ flex: 1 }}>
+                                  <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>
+                                    {allowSampleDocs
+                                      ? `Traveller ${idx + 1} File *`
+                                      : side === 'front'
+                                      ? 'Front Page / Primary Document *'
+                                      : 'Back Page (Optional)'}
+                                  </div>
+                                  <div style={{ fontSize: '0.78rem', color: isUploaded ? '#16845b' : isFailed ? '#b91c1c' : '#606060' }}>
+                                    {isUploaded
+                                      ? `Uploaded successfully · ${docRec.originalFileName || uState?.fileName || 'File'}`
+                                      : isUploading
+                                      ? `Uploading... ${uState.progress}%`
+                                      : isFailed
+                                      ? uState.error
+                                      : 'Drag & drop here or browse (JPG, JPEG, PNG, WEBP, PDF · max 5 MB)'}
+                                  </div>
+                                  {isUploading && (
+                                    <div style={{ height: 5, background: '#e2e5e4', borderRadius: 999, marginTop: 6, overflow: 'hidden' }}>
+                                      <div style={{ width: `${uState.progress}%`, height: '100%', background: '#00484b', transition: 'width 0.2s ease' }} />
+                                    </div>
+                                  )}
                                 </div>
                               </div>
 
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                                 <span
                                   className={`voy-co-status-pill ${
                                     isUploaded
                                       ? 'is-uploaded'
-                                      : uState?.status === 'UPLOAD_FAILED'
+                                      : isFailed
                                       ? 'is-failed'
                                       : 'is-pending'
                                   }`}
                                 >
                                   {isUploaded
-                                    ? 'UPLOADED'
+                                    ? 'Uploaded successfully'
                                     : isUploading
                                     ? 'UPLOADING'
-                                    : uState?.status === 'UPLOAD_FAILED'
+                                    : isFailed
                                     ? 'UPLOAD_FAILED'
                                     : 'NOT_UPLOADED'}
                                 </span>
 
+                                {isFailed && uState?.lastFile && (
+                                  <button
+                                    type="button"
+                                    className="btn-outline-teal"
+                                    style={{ padding: '7px 12px' }}
+                                    onClick={() => handleFileUpload(idx, side, uState.lastFile, uState.spec || spec)}
+                                  >
+                                    <RefreshCw size={14} /> Retry
+                                  </button>
+                                )}
+
                                 <label className="btn-outline-teal" style={{ cursor: 'pointer', padding: '7px 12px' }}>
-                                  <Upload size={14} /> {isUploaded ? 'Replace' : 'Upload'}
+                                  <Upload size={14} /> {isUploaded ? 'Replace' : 'Browse'}
                                   <input
                                     type="file"
-                                    accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+                                    accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
                                     style={{ display: 'none' }}
                                     onChange={(e) => {
                                       const f = e.target.files?.[0];

@@ -113,14 +113,17 @@ const inspectFileBufferSecurity = (buffer, originalName) => {
     throw new AppError('File exceeds maximum allowed size of 5 MB.', 400);
   }
   const ext = String(originalName || '').split('.').pop()?.toLowerCase();
-  if (!['jpg', 'jpeg', 'png', 'pdf'].includes(ext)) {
-    throw new AppError('Only JPG, JPEG, PNG, and PDF files are supported.', 400);
+  if (!['jpg', 'jpeg', 'png', 'webp', 'pdf'].includes(ext)) {
+    throw new AppError('Only JPG, JPEG, PNG, WEBP, and PDF files are supported.', 400);
   }
 
   // Magic bytes verification
   const isJpg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
   const isPng =
     buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
+  const isWebp =
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP';
   const isPdf = buffer.subarray(0, 4).toString('ascii') === '%PDF';
 
   if ((ext === 'jpg' || ext === 'jpeg') && !isJpg) {
@@ -128,6 +131,9 @@ const inspectFileBufferSecurity = (buffer, originalName) => {
   }
   if (ext === 'png' && !isPng) {
     throw new AppError('File content does not match PNG image format.', 400);
+  }
+  if (ext === 'webp' && !isWebp) {
+    throw new AppError('File content does not match WEBP image format.', 400);
   }
   if (ext === 'pdf' && !isPdf) {
     throw new AppError('File content does not match PDF document format.', 400);
@@ -139,7 +145,10 @@ const inspectFileBufferSecurity = (buffer, originalName) => {
     throw new AppError('File rejected by security scanner.', 400);
   }
 
-  return ext === 'pdf' ? 'application/pdf' : ext === 'png' ? 'image/png' : 'image/jpeg';
+  if (ext === 'pdf') return 'application/pdf';
+  if (ext === 'png') return 'image/png';
+  if (ext === 'webp') return 'image/webp';
+  return 'image/jpeg';
 };
 
 const uploadBufferToCloudinaryPrivate = async ({ buffer, mimeType, folder, publicId }) => {
@@ -407,22 +416,35 @@ export const uploadCheckoutDocument = async ({
   const traveller = draft.travellers?.[idx];
   if (!traveller) throw new AppError('Save traveller details before uploading documents.', 400);
 
+  const { bookingMode, allowSampleDocuments } = getBookingCheckoutConfig();
+  const canUseSampleDoc = Boolean(
+    allowSampleDocuments && (draft.isTestBooking || draft.isSample || bookingMode === 'test')
+  );
+
   const reqs = getDocumentRequirementsForTraveller({
     ageOnDeparture: traveller.age,
     region: draft.region || 'india',
   });
-  if (!reqs.allowedTypes.includes(docType)) {
-    throw new AppError(`Document type "${docType}" is not permitted for this traveller.`, 400);
+  const effectiveDocType = canUseSampleDoc ? (docType || 'sample_document') : docType;
+  const allowedInMode = canUseSampleDoc
+    ? [...reqs.allowedTypes, 'sample_document']
+    : reqs.allowedTypes;
+
+  if (!allowedInMode.includes(effectiveDocType)) {
+    throw new AppError(`Document type "${effectiveDocType}" is not permitted for this traveller.`, 400);
   }
-  if (reqs.requiresGuardianConsent && metadata.guardianConsent !== true && metadata.guardianConsent !== 'true') {
-    throw new AppError('Guardian consent is required for minor travellers.', 400);
-  }
-  if (reqs.requiresPassportFields) {
-    if (!metadata.issuingCountry || !metadata.passportExpiry) {
-      throw new AppError('Passport issuing country and expiry date are required.', 400);
+
+  if (!canUseSampleDoc) {
+    if (reqs.requiresGuardianConsent && metadata.guardianConsent !== true && metadata.guardianConsent !== 'true') {
+      throw new AppError('Guardian consent is required for minor travellers.', 400);
     }
-    if (String(metadata.passportExpiry) <= draft.endDate) {
-      throw new AppError('Passport expiry date must be after the trip return date.', 400);
+    if (reqs.requiresPassportFields) {
+      if (!metadata.issuingCountry || !metadata.passportExpiry) {
+        throw new AppError('Passport issuing country and expiry date are required.', 400);
+      }
+      if (String(metadata.passportExpiry) <= draft.endDate) {
+        throw new AppError('Passport expiry date must be after the trip return date.', 400);
+      }
     }
   }
 
@@ -446,7 +468,9 @@ export const uploadCheckoutDocument = async ({
 
   const updatedEntry = {
     travellerIndex: idx,
-    docType,
+    docType: effectiveDocType,
+    isSampleDocument: canUseSampleDoc,
+    identityVerified: false,
     maskedLabel: maskedLast4,
     issuingCountry: metadata.issuingCountry || null,
     passportExpiry: metadata.passportExpiry || null,
@@ -508,14 +532,29 @@ export const areDraftDocumentsComplete = (draft) => {
   const docs = draft.documents || [];
   if (!travellers.length) return false;
 
+  const { bookingMode, allowSampleDocuments } = getBookingCheckoutConfig();
+  const canUseSampleDoc = Boolean(
+    allowSampleDocuments && (draft.isTestBooking || draft.isSample || bookingMode === 'test')
+  );
+
   return travellers.every((t, idx) => {
     const entry = docs.find((d) => d.travellerIndex === idx);
     if (!entry || entry.uploadStatus !== 'UPLOADED') return false;
+    if (!entry.sides?.front) return false;
+
+    if (canUseSampleDoc) {
+      return true;
+    }
+
+    // Production bookings must never accept sample documents
+    if (entry.isSampleDocument || entry.docType === 'sample_document') {
+      return false;
+    }
+
     const reqs = getDocumentRequirementsForTraveller({
       ageOnDeparture: t.age,
       region: draft.region || 'india',
     });
-    if (!entry.sides?.front) return false;
     if (reqs.requiresFrontAndBack && !entry.sides?.back && entry.docType !== 'birth_certificate') {
       return false;
     }

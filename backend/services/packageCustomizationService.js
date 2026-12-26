@@ -316,12 +316,16 @@ export const getBookingCheckoutConfig = () => {
   const allowPreviewTestCheckout =
     bookingMode === 'test' &&
     String(process.env.ALLOW_PREVIEW_TEST_CHECKOUT || '').trim().toLowerCase() === 'true';
+  const allowSampleDocuments =
+    bookingMode === 'test' &&
+    String(process.env.ALLOW_SAMPLE_DOCUMENTS || '').trim().toLowerCase() === 'true';
   const razorpayKeyId = String(process.env.RAZORPAY_KEY_ID || '').trim();
   const isLiveRazorpayKey = razorpayKeyId.startsWith('rzp_live_');
 
   return {
     bookingMode,
     allowPreviewTestCheckout,
+    allowSampleDocuments,
     isLiveRazorpayKey,
   };
 };
@@ -417,6 +421,10 @@ export const getBookingDraftById = async (userId, draftId) => {
     userId: buildUserIdQueryFilter(userId),
   }).lean();
   if (!doc) return null;
+  const { bookingMode, allowSampleDocuments } = getBookingCheckoutConfig();
+  const canUseSampleDocs = Boolean(
+    allowSampleDocuments && (doc.isTestBooking || doc.isSample || bookingMode === 'test')
+  );
   return {
     draft_id: doc.draftId,
     package_key: doc.packageKey,
@@ -434,6 +442,7 @@ export const getBookingDraftById = async (userId, draftId) => {
     is_sample: doc.isSample,
     is_test_booking: Boolean(doc.isTestBooking),
     booking_mode: doc.bookingMode || 'production',
+    allow_sample_documents: canUseSampleDocs,
     current_step: doc.currentStep || 1,
     travellers: doc.travellers || [],
     documents: doc.documents || [],

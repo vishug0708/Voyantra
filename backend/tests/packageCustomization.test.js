@@ -248,6 +248,94 @@ test('Phase 3: uploadCheckoutDocument rejects spoofed executable magic bytes and
   }
 });
 
+test('Phase 3 Sample Docs: ALLOW_SAMPLE_DOCUMENTS=true accepts ordinary JPG/WEBP photo without ID numbers and blocks sample docs in production', async () => {
+  const prevMode = process.env.BOOKING_MODE;
+  const prevSample = process.env.ALLOW_SAMPLE_DOCUMENTS;
+  const origFindDraft = BookingQuote.findOne;
+
+  // Minimal valid WEBP RIFF/WEBP header
+  const webpBuf = Buffer.concat([
+    Buffer.from('RIFF'),
+    Buffer.from([0x24, 0x00, 0x00, 0x00]),
+    Buffer.from('WEBP'),
+    Buffer.alloc(32, 0x01),
+  ]);
+
+  const draftDoc = {
+    draftId: 'vq_sample_doc_1',
+    userId: 1,
+    region: 'international',
+    isTestBooking: true,
+    isSample: true,
+    endDate: '2027-01-03',
+    currentStep: 2,
+    travellers: [{ age: 25, fullName: 'Aarav Sharma' }],
+    documents: [],
+    save: async function () {
+      return this;
+    },
+  };
+  BookingQuote.findOne = async () => draftDoc;
+
+  try {
+    process.env.BOOKING_MODE = 'test';
+    process.env.ALLOW_SAMPLE_DOCUMENTS = 'true';
+
+    const res = await bookingService.uploadCheckoutDocument({
+      userId: '1',
+      draftId: 'vq_sample_doc_1',
+      travellerIndex: 0,
+      docType: 'sample_document',
+      side: 'front',
+      file: {
+        originalname: 'landscape-photo.webp',
+        mimetype: 'image/webp',
+        size: webpBuf.length,
+        buffer: webpBuf,
+      },
+      metadata: {},
+    });
+
+    assert.equal(res.document.uploadStatus, 'UPLOADED');
+    assert.equal(res.document.isSampleDocument, true);
+    assert.equal(res.document.identityVerified, false);
+    assert.equal(res.allDocumentsComplete, true);
+    assert.equal(res.currentStep, 3);
+
+    // Production mode must reject sample documents and never mark them complete
+    process.env.BOOKING_MODE = 'production';
+    process.env.ALLOW_SAMPLE_DOCUMENTS = 'false';
+    draftDoc.isTestBooking = false;
+    draftDoc.isSample = false;
+
+    assert.equal(bookingService.areDraftDocumentsComplete(draftDoc), false);
+    await assert.rejects(
+      () =>
+        bookingService.uploadCheckoutDocument({
+          userId: '1',
+          draftId: 'vq_sample_doc_1',
+          travellerIndex: 0,
+          docType: 'sample_document',
+          side: 'front',
+          file: {
+            originalname: 'landscape-photo.webp',
+            mimetype: 'image/webp',
+            size: webpBuf.length,
+            buffer: webpBuf,
+          },
+          metadata: {},
+        }),
+      (err) => err.statusCode === 400
+    );
+  } finally {
+    BookingQuote.findOne = origFindDraft;
+    if (prevMode === undefined) delete process.env.BOOKING_MODE;
+    else process.env.BOOKING_MODE = prevMode;
+    if (prevSample === undefined) delete process.env.ALLOW_SAMPLE_DOCUMENTS;
+    else process.env.ALLOW_SAMPLE_DOCUMENTS = prevSample;
+  }
+});
+
 test('Phase 3: verifyRazorpayPaymentAndConfirm verifies 100% full-payment HMAC signature and is idempotent', async () => {
   const prevSecret = process.env.RAZORPAY_KEY_SECRET;
   process.env.RAZORPAY_KEY_SECRET = 'test_rzp_secret_123';
@@ -607,6 +695,94 @@ test('Phase 3 Fix 3-5: saveCheckoutTravellers accepts canonical dateOfBirth, cal
   }
 });
 
+test('Phase 3 Sample Docs: ALLOW_SAMPLE_DOCUMENTS=true accepts ordinary JPG/WEBP photo without ID numbers and blocks sample docs in production', async () => {
+  const prevMode = process.env.BOOKING_MODE;
+  const prevSample = process.env.ALLOW_SAMPLE_DOCUMENTS;
+  const origFindDraft = BookingQuote.findOne;
+
+  // Minimal valid WEBP RIFF/WEBP header
+  const webpBuf = Buffer.concat([
+    Buffer.from('RIFF'),
+    Buffer.from([0x24, 0x00, 0x00, 0x00]),
+    Buffer.from('WEBP'),
+    Buffer.alloc(32, 0x01),
+  ]);
+
+  const draftDoc = {
+    draftId: 'vq_sample_doc_1',
+    userId: 1,
+    region: 'international',
+    isTestBooking: true,
+    isSample: true,
+    endDate: '2027-01-03',
+    currentStep: 2,
+    travellers: [{ age: 25, fullName: 'Aarav Sharma' }],
+    documents: [],
+    save: async function () {
+      return this;
+    },
+  };
+  BookingQuote.findOne = async () => draftDoc;
+
+  try {
+    process.env.BOOKING_MODE = 'test';
+    process.env.ALLOW_SAMPLE_DOCUMENTS = 'true';
+
+    const res = await bookingService.uploadCheckoutDocument({
+      userId: '1',
+      draftId: 'vq_sample_doc_1',
+      travellerIndex: 0,
+      docType: 'sample_document',
+      side: 'front',
+      file: {
+        originalname: 'landscape-photo.webp',
+        mimetype: 'image/webp',
+        size: webpBuf.length,
+        buffer: webpBuf,
+      },
+      metadata: {},
+    });
+
+    assert.equal(res.document.uploadStatus, 'UPLOADED');
+    assert.equal(res.document.isSampleDocument, true);
+    assert.equal(res.document.identityVerified, false);
+    assert.equal(res.allDocumentsComplete, true);
+    assert.equal(res.currentStep, 3);
+
+    // Production mode must reject sample documents and never mark them complete
+    process.env.BOOKING_MODE = 'production';
+    process.env.ALLOW_SAMPLE_DOCUMENTS = 'false';
+    draftDoc.isTestBooking = false;
+    draftDoc.isSample = false;
+
+    assert.equal(bookingService.areDraftDocumentsComplete(draftDoc), false);
+    await assert.rejects(
+      () =>
+        bookingService.uploadCheckoutDocument({
+          userId: '1',
+          draftId: 'vq_sample_doc_1',
+          travellerIndex: 0,
+          docType: 'sample_document',
+          side: 'front',
+          file: {
+            originalname: 'landscape-photo.webp',
+            mimetype: 'image/webp',
+            size: webpBuf.length,
+            buffer: webpBuf,
+          },
+          metadata: {},
+        }),
+      (err) => err.statusCode === 400
+    );
+  } finally {
+    BookingQuote.findOne = origFindDraft;
+    if (prevMode === undefined) delete process.env.BOOKING_MODE;
+    else process.env.BOOKING_MODE = prevMode;
+    if (prevSample === undefined) delete process.env.ALLOW_SAMPLE_DOCUMENTS;
+    else process.env.ALLOW_SAMPLE_DOCUMENTS = prevSample;
+  }
+});
+
 test('Phase 3: adminAssignGuide schedules 2-day email and rejects overlapping guide date conflicts', async () => {
   const origFindOne = Booking.findOne;
 
@@ -863,5 +1039,93 @@ test('Phase 3 Fix 3-5: saveCheckoutTravellers accepts canonical dateOfBirth, cal
     assert.equal(res.travellers[1].age, 21);
   } finally {
     BookingQuote.findOne = origFindDraft;
+  }
+});
+
+test('Phase 3 Sample Docs: ALLOW_SAMPLE_DOCUMENTS=true accepts ordinary JPG/WEBP photo without ID numbers and blocks sample docs in production', async () => {
+  const prevMode = process.env.BOOKING_MODE;
+  const prevSample = process.env.ALLOW_SAMPLE_DOCUMENTS;
+  const origFindDraft = BookingQuote.findOne;
+
+  // Minimal valid WEBP RIFF/WEBP header
+  const webpBuf = Buffer.concat([
+    Buffer.from('RIFF'),
+    Buffer.from([0x24, 0x00, 0x00, 0x00]),
+    Buffer.from('WEBP'),
+    Buffer.alloc(32, 0x01),
+  ]);
+
+  const draftDoc = {
+    draftId: 'vq_sample_doc_1',
+    userId: 1,
+    region: 'international',
+    isTestBooking: true,
+    isSample: true,
+    endDate: '2027-01-03',
+    currentStep: 2,
+    travellers: [{ age: 25, fullName: 'Aarav Sharma' }],
+    documents: [],
+    save: async function () {
+      return this;
+    },
+  };
+  BookingQuote.findOne = async () => draftDoc;
+
+  try {
+    process.env.BOOKING_MODE = 'test';
+    process.env.ALLOW_SAMPLE_DOCUMENTS = 'true';
+
+    const res = await bookingService.uploadCheckoutDocument({
+      userId: '1',
+      draftId: 'vq_sample_doc_1',
+      travellerIndex: 0,
+      docType: 'sample_document',
+      side: 'front',
+      file: {
+        originalname: 'landscape-photo.webp',
+        mimetype: 'image/webp',
+        size: webpBuf.length,
+        buffer: webpBuf,
+      },
+      metadata: {},
+    });
+
+    assert.equal(res.document.uploadStatus, 'UPLOADED');
+    assert.equal(res.document.isSampleDocument, true);
+    assert.equal(res.document.identityVerified, false);
+    assert.equal(res.allDocumentsComplete, true);
+    assert.equal(res.currentStep, 3);
+
+    // Production mode must reject sample documents and never mark them complete
+    process.env.BOOKING_MODE = 'production';
+    process.env.ALLOW_SAMPLE_DOCUMENTS = 'false';
+    draftDoc.isTestBooking = false;
+    draftDoc.isSample = false;
+
+    assert.equal(bookingService.areDraftDocumentsComplete(draftDoc), false);
+    await assert.rejects(
+      () =>
+        bookingService.uploadCheckoutDocument({
+          userId: '1',
+          draftId: 'vq_sample_doc_1',
+          travellerIndex: 0,
+          docType: 'sample_document',
+          side: 'front',
+          file: {
+            originalname: 'landscape-photo.webp',
+            mimetype: 'image/webp',
+            size: webpBuf.length,
+            buffer: webpBuf,
+          },
+          metadata: {},
+        }),
+      (err) => err.statusCode === 400
+    );
+  } finally {
+    BookingQuote.findOne = origFindDraft;
+    if (prevMode === undefined) delete process.env.BOOKING_MODE;
+    else process.env.BOOKING_MODE = prevMode;
+    if (prevSample === undefined) delete process.env.ALLOW_SAMPLE_DOCUMENTS;
+    else process.env.ALLOW_SAMPLE_DOCUMENTS = prevSample;
   }
 });
