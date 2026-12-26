@@ -116,6 +116,10 @@ const PackageDetails = () => {
   const [appliedCouponCode, setAppliedCouponCode] = useState(() => initialDraft?.couponCode || '');
 
   useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [packageId]);
+
+  useEffect(() => {
     if (!packageId) return undefined;
     let active = true;
     fetchPackageById(packageId)

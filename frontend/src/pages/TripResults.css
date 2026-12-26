@@ -556,6 +556,10 @@
 }
 
 .voy-book-cta-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
   padding: 8px 14px;
   border-radius: 7px;
   border: none;

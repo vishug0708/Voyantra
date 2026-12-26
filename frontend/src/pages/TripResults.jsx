@@ -1499,6 +1499,14 @@ const TripResults = () => {
                 <div className="voy-results-grid">
                   {paginatedPackages.map((pkg) => {
                     const estPartyTotal = Number(pkg.pricePerPerson) * totalTravellers;
+                    const qp = new URLSearchParams({
+                      destination: pkg.destination || displayDestination,
+                      travelDate,
+                      adults: String(adults),
+                      children: String(children),
+                      style,
+                    });
+                    const detailsUrl = `/package-details/${encodeURIComponent(pkg.id)}?${qp.toString()}`;
                     return (
                       <article
                         key={pkg.id}
@@ -1507,31 +1515,14 @@ const TripResults = () => {
                         role="button"
                         aria-label={`View details and book ${pkg.title}`}
                         onClick={(e) => {
-                          if (e.target.closest('button')) return;
-                          const qp = new URLSearchParams({
-                            destination: pkg.destination || displayDestination,
-                            travelDate,
-                            adults: String(adults),
-                            children: String(children),
-                            style: style,
-                          });
-                          navigate(`/package-details/${encodeURIComponent(pkg.id)}?${qp.toString()}`, {
-                            state: { fromResults: true },
-                          });
+                          if (e.target.closest('a, button')) return;
+                          window.open(detailsUrl, '_blank', 'noopener,noreferrer');
                         }}
                         onKeyDown={(e) => {
+                          if (e.target !== e.currentTarget) return;
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
-                            const qp = new URLSearchParams({
-                              destination: pkg.destination || displayDestination,
-                              travelDate,
-                              adults: String(adults),
-                              children: String(children),
-                              style: style,
-                            });
-                            navigate(`/package-details/${encodeURIComponent(pkg.id)}?${qp.toString()}`, {
-                              state: { fromResults: true },
-                            });
+                            window.open(detailsUrl, '_blank', 'noopener,noreferrer');
                           }
                         }}
                       >
@@ -1626,25 +1617,15 @@ const TripResults = () => {
                               )}
                             </div>
 
-                            <button
-                              type="button"
+                            <Link
+                              to={detailsUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
                               className="voy-book-cta-btn"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                const qp = new URLSearchParams({
-                                  destination: pkg.destination || displayDestination,
-                                  travelDate,
-                                  adults: String(adults),
-                                  children: String(children),
-                                  style: style,
-                                });
-                                navigate(`/package-details/${encodeURIComponent(pkg.id)}?${qp.toString()}`, {
-                                  state: { fromResults: true },
-                                });
-                              }}
+                              onClick={(e) => e.stopPropagation()}
                             >
                               View Details &amp; Book
-                            </button>
+                            </Link>
                           </div>
                         </div>
                       </article>
