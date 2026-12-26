@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import pool from '../config/database.js';
+import { EmailOtpVerification } from '../config/database.js';
 import { AppError } from '../middleware/errorMiddleware.js';
 
 const OTP_EXPIRY_MINUTES = Number(process.env.OTP_EXPIRY_MINUTES) || 5;
@@ -40,7 +40,6 @@ export const createOtpChallenge = async ({
   purpose,
   userId = null,
   pendingRegistrationId = null,
-  connection = pool,
 }) => {
   const normalizedEmail = String(email).trim().toLowerCase();
   const challengeId = crypto.randomUUID();
@@ -52,32 +51,25 @@ export const createOtpChallenge = async ({
     otp,
   });
 
-  // Invalidate previous active OTPs for the same email and purpose
-  await connection.query(
-    `UPDATE email_otp_verifications
-     SET consumed_at = NOW()
-     WHERE email = ? AND purpose = ? AND consumed_at IS NULL`,
-    [normalizedEmail, purpose]
+  await EmailOtpVerification.updateMany(
+    { email: normalizedEmail, purpose, consumedAt: null },
+    { $set: { consumedAt: new Date() } }
   );
 
   const expiresAt = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
   const resendAvailableAt = new Date(Date.now() + OTP_RESEND_SECONDS * 1000);
 
-  await connection.query(
-    `INSERT INTO email_otp_verifications
-       (challenge_id, user_id, pending_registration_id, email, otp_digest, purpose, expires_at, attempts, resend_available_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
-    [
-      challengeId,
-      userId,
-      pendingRegistrationId,
-      normalizedEmail,
-      otpDigest,
-      purpose,
-      expiresAt,
-      resendAvailableAt,
-    ]
-  );
+  await EmailOtpVerification.create({
+    challengeId,
+    userId,
+    pendingRegistrationId,
+    email: normalizedEmail,
+    otpDigest,
+    purpose,
+    expiresAt,
+    attempts: 0,
+    resendAvailableAt,
+  });
 
   return {
     challengeId,
@@ -91,17 +83,16 @@ export const createOtpChallenge = async ({
 
 export const checkResendCooldown = async ({ email, purpose }) => {
   const normalizedEmail = String(email).trim().toLowerCase();
-  const [rows] = await pool.query(
-    `SELECT resend_available_at
-     FROM email_otp_verifications
-     WHERE email = ? AND purpose = ? AND consumed_at IS NULL
-     ORDER BY id DESC
-     LIMIT 1`,
-    [normalizedEmail, purpose]
-  );
+  const latest = await EmailOtpVerification.findOne({
+    email: normalizedEmail,
+    purpose,
+    consumedAt: null,
+  })
+    .sort({ createdAt: -1 })
+    .lean();
 
-  if (!rows.length) return;
-  const availableAt = new Date(rows[0].resend_available_at).getTime();
+  if (!latest) return;
+  const availableAt = new Date(latest.resendAvailableAt).getTime();
   const now = Date.now();
   if (availableAt > now) {
     const remaining = Math.ceil((availableAt - now) / 1000);
@@ -122,91 +113,58 @@ export const verifyAndConsumeOtp = async ({
     throw new AppError('Please enter a valid 6-digit OTP.', 400);
   }
 
-  const connection = await pool.getConnection();
-  try {
-    await connection.beginTransaction();
+  const record = await EmailOtpVerification.findOne({
+    challengeId,
+    email: normalizedEmail,
+    purpose,
+  });
 
-    const [rows] = await connection.query(
-      `SELECT *
-       FROM email_otp_verifications
-       WHERE challenge_id = ? AND email = ? AND purpose = ?
-       LIMIT 1
-       FOR UPDATE`,
-      [challengeId, normalizedEmail, purpose]
-    );
-
-    const record = rows[0];
-    if (!record || record.consumed_at) {
-      await connection.rollback();
-      throw new AppError('Invalid or already used verification code.', 400);
-    }
-
-    if (new Date(record.expires_at).getTime() < Date.now()) {
-      await connection.query(
-        'UPDATE email_otp_verifications SET consumed_at = NOW() WHERE id = ?',
-        [record.id]
-      );
-      await connection.commit();
-      throw new AppError('Verification code has expired. Please request a new one.', 400);
-    }
-
-    if (record.attempts >= MAX_OTP_ATTEMPTS) {
-      await connection.query(
-        'UPDATE email_otp_verifications SET consumed_at = NOW() WHERE id = ?',
-        [record.id]
-      );
-      await connection.commit();
-      throw new AppError('Maximum verification attempts exceeded. Please request a new OTP.', 429);
-    }
-
-    const expectedDigest = computeOtpDigest({
-      challengeId,
-      email: normalizedEmail,
-      purpose,
-      otp: cleanOtp,
-    });
-
-    if (!safeDigestEqual(record.otp_digest, expectedDigest)) {
-      const nextAttempts = record.attempts + 1;
-      await connection.query(
-        'UPDATE email_otp_verifications SET attempts = ? WHERE id = ?',
-        [nextAttempts, record.id]
-      );
-      await connection.commit();
-      const remaining = MAX_OTP_ATTEMPTS - nextAttempts;
-      throw new AppError(
-        remaining > 0
-          ? `Invalid verification code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`
-          : 'Maximum verification attempts exceeded. Please request a new OTP.',
-        400
-      );
-    }
-
-    // Atomic single-use consumption
-    const [consumeRes] = await connection.query(
-      `UPDATE email_otp_verifications
-       SET consumed_at = NOW(), attempts = attempts + 1
-       WHERE id = ? AND consumed_at IS NULL`,
-      [record.id]
-    );
-
-    if (consumeRes.affectedRows !== 1) {
-      await connection.rollback();
-      throw new AppError('Verification code has already been used.', 400);
-    }
-
-    await connection.commit();
-    return record;
-  } catch (error) {
-    try {
-      await connection.rollback();
-    } catch {
-      // already rolled back or committed
-    }
-    throw error;
-  } finally {
-    connection.release();
+  if (!record || record.consumedAt) {
+    throw new AppError('Invalid or already used verification code.', 400);
   }
+
+  if (new Date(record.expiresAt).getTime() < Date.now()) {
+    record.consumedAt = new Date();
+    await record.save();
+    throw new AppError('Verification code has expired. Please request a new one.', 400);
+  }
+
+  if (record.attempts >= MAX_OTP_ATTEMPTS) {
+    record.consumedAt = new Date();
+    await record.save();
+    throw new AppError('Maximum verification attempts exceeded. Please request a new OTP.', 429);
+  }
+
+  const expectedDigest = computeOtpDigest({
+    challengeId,
+    email: normalizedEmail,
+    purpose,
+    otp: cleanOtp,
+  });
+
+  if (!safeDigestEqual(record.otpDigest, expectedDigest)) {
+    const nextAttempts = record.attempts + 1;
+    await EmailOtpVerification.updateOne({ _id: record._id }, { $set: { attempts: nextAttempts } });
+    const remaining = MAX_OTP_ATTEMPTS - nextAttempts;
+    throw new AppError(
+      remaining > 0
+        ? `Invalid verification code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`
+        : 'Maximum verification attempts exceeded. Please request a new OTP.',
+      400
+    );
+  }
+
+  const consumed = await EmailOtpVerification.findOneAndUpdate(
+    { _id: record._id, consumedAt: null },
+    { $set: { consumedAt: new Date() }, $inc: { attempts: 1 } },
+    { new: true }
+  );
+
+  if (!consumed) {
+    throw new AppError('Verification code has already been used.', 400);
+  }
+
+  return consumed;
 };
 
 export default {

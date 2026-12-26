@@ -16,22 +16,47 @@ export const errorHandler = (err, req, res, _next) => {
   const isProd = process.env.NODE_ENV === 'production';
 
   const isMissingTable = err.code === 'ER_NO_SUCH_TABLE';
+  const isMongoNetworkError =
+    err.name === 'MongooseServerSelectionError' ||
+    err.name === 'MongoNetworkError' ||
+    err.name === 'MongoTimeoutError';
   const isDbConnectionError =
+    isMongoNetworkError ||
     err.code === 'ECONNREFUSED' ||
     err.code === 'ETIMEDOUT' ||
     err.code === 'ENOTFOUND' ||
     err.code === 'PROTOCOL_CONNECTION_LOST';
-  const isDatabaseError = Boolean(err.sqlState || err.errno || err.code?.startsWith('ER_'));
+  const isDuplicateKey = err.code === 11000 || err.code === 'ER_DUP_ENTRY';
+  const isCastError = err.name === 'CastError';
+  const isDatabaseError = Boolean(
+    err.sqlState || err.errno || err.code?.startsWith?.('ER_') || err.name?.startsWith?.('Mongo')
+  );
 
   const statusCode =
     err.statusCode ||
-    (isMissingTable || isDbConnectionError ? 503 : err.name === 'ValidationError' ? 400 : 500);
+    (isMissingTable || isDbConnectionError
+      ? 503
+      : isDuplicateKey
+        ? 409
+        : isCastError || err.name === 'ValidationError'
+          ? 400
+          : 500);
 
   let message;
   if (isMissingTable) {
-    message = 'Database schema is not initialized. Please run voyantra_master.sql.';
+    message = 'Database schema is not initialized.';
   } else if (isDbConnectionError) {
     message = 'Database connection unavailable. Please try again shortly.';
+  } else if (isDuplicateKey) {
+    const dupField = err.keyPattern ? Object.keys(err.keyPattern)[0] : 'record';
+    message = `An entry with this ${dupField} already exists.`;
+  } else if (isCastError) {
+    message = 'Invalid identifier format.';
+  } else if (err.name === 'ValidationError') {
+    message =
+      Object.values(err.errors || {})
+        .map((e) => e.message)
+        .join(' ') || 'Validation failed.';
   } else if (isDatabaseError && isProd) {
     message = 'A database error occurred. Please try again later.';
   } else if (err.isOperational) {

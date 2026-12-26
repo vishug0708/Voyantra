@@ -1,81 +1,62 @@
-import pool from '../config/database.js';
+import {
+  Destination,
+  Package,
+  Offer,
+  TravelCategory,
+  Wishlist,
+} from '../config/database.js';
 
-const attachPackageInclusionsAndWishlist = async (packages, userId = null) => {
-  if (!packages.length) return [];
-
-  const packageIds = packages.map((pkg) => pkg.id);
-  const placeholders = packageIds.map(() => '?').join(',');
-
-  const [inclusions] = await pool.query(
-    `SELECT package_id, inclusion_type, label, details, is_included
-     FROM package_inclusions
-     WHERE package_id IN (${placeholders}) AND is_included = 1`,
-    packageIds
-  );
-
-  let wishlistedSet = new Set();
-  if (userId) {
-    const [wishlistRows] = await pool.query(
-      `SELECT package_id FROM wishlists WHERE user_id = ? AND package_id IN (${placeholders})`,
-      [userId, ...packageIds]
-    );
-    wishlistedSet = new Set(wishlistRows.map((row) => row.package_id));
-  }
-
-  const inclusionsByPkg = inclusions.reduce((acc, item) => {
-    if (!acc[item.package_id]) acc[item.package_id] = [];
-    acc[item.package_id].push(item);
-    return acc;
-  }, {});
-
-  return packages.map((pkg) => ({
-    ...pkg,
-    inclusions: inclusionsByPkg[pkg.id] || [],
-    isWishlisted: wishlistedSet.has(pkg.id),
-  }));
-};
+const formatPackageCard = (pkg, wishlistedKeys = new Set()) => ({
+  id: pkg.legacyId || pkg.packageId || String(pkg._id),
+  packageId: pkg.packageId,
+  title: pkg.title,
+  slug: pkg.slug,
+  subtitle: pkg.subtitle,
+  region: pkg.region,
+  trip_style: pkg.tripStyle,
+  duration_days: pkg.duration?.days,
+  duration_nights: pkg.duration?.nights,
+  duration_label: pkg.duration?.label,
+  base_price: pkg.pricing?.adultPrice,
+  currency: pkg.pricing?.currency || 'INR',
+  hero_image_url: pkg.heroImageUrl,
+  destination_name: pkg.destinationName,
+  destination_slug: pkg.destinationSlug,
+  country: pkg.country,
+  inclusions: (pkg.inclusions || []).filter((i) => i.isIncluded !== false),
+  isWishlisted: wishlistedKeys.has(pkg.packageId) || wishlistedKeys.has(String(pkg._id)),
+});
 
 export const getHomeData = async (userId = null) => {
-  const [categories] = await pool.query(
-    `SELECT id, name, slug, icon_key, bg_color, description
-     FROM travel_categories
-     WHERE is_active = 1
-     ORDER BY display_order ASC
-     LIMIT 6`
-  );
+  const [categoriesRaw, trendingRaw, featuredDestinationsRaw, activeOfferRaw] = await Promise.all([
+    TravelCategory.find({ isActive: true }).sort({ displayOrder: 1 }).limit(6).lean(),
+    Package.find({ isActive: true, isTrending: true })
+      .sort({ trendingOrder: 1, legacyId: 1 })
+      .limit(3)
+      .lean(),
+    Destination.find({ isActive: true, isFeatured: true })
+      .sort({ displayOrder: 1 })
+      .limit(5)
+      .lean(),
+    Offer.findOne({
+      isActive: true,
+      validFrom: { $lte: new Date() },
+      validTo: { $gte: new Date() },
+    })
+      .sort({ createdAt: -1 })
+      .lean(),
+  ]);
 
-  const [trendingRaw] = await pool.query(
-    `SELECT tp.id, tp.title, tp.slug, tp.subtitle, tp.region, tp.trip_style,
-            tp.duration_days, tp.duration_nights, tp.duration_label,
-            tp.base_price, tp.currency, tp.hero_image_url,
-            d.name AS destination_name, d.slug AS destination_slug, d.country
-     FROM tour_packages tp
-     LEFT JOIN destinations d ON tp.destination_id = d.id
-     WHERE tp.is_active = 1 AND tp.is_trending = 1
-     ORDER BY tp.trending_order ASC, tp.id ASC
-     LIMIT 3`
-  );
-
-  const trendingPackages = await attachPackageInclusionsAndWishlist(trendingRaw, userId);
-
-  const [featuredDestinations] = await pool.query(
-    `SELECT id, name, slug, country, region, short_tagline, image_url, display_order
-     FROM destinations
-     WHERE is_active = 1 AND is_featured = 1
-     ORDER BY display_order ASC
-     LIMIT 5`
-  );
-
-  const [offerRows] = await pool.query(
-    `SELECT id, title, slug, promo_code, discount_type, discount_value, max_discount,
-            min_booking_amount, subtitle, valid_from, valid_until
-     FROM offers
-     WHERE is_active = 1
-       AND is_featured_home = 1
-       AND NOW() BETWEEN valid_from AND valid_until
-     ORDER BY id DESC
-     LIMIT 1`
-  );
+  let wishlistedKeys = new Set();
+  if (userId && trendingRaw.length) {
+    const wl = await Wishlist.find({
+      userId,
+      packageKey: { $in: trendingRaw.map((p) => p.packageId) },
+    })
+      .select('packageKey')
+      .lean();
+    wishlistedKeys = new Set(wl.map((w) => w.packageKey));
+  }
 
   return {
     hero: {
@@ -85,127 +66,61 @@ export const getHomeData = async (userId = null) => {
       locationLabel: 'Alleppey, Kerala',
       imageUrl: '/images/hero-kerala.jpg',
     },
-    categories,
-    trendingPackages,
-    featuredDestinations,
-    activeOffer: offerRows[0] || null,
+    categories: categoriesRaw.map((c) => ({
+      id: c.legacyId || String(c._id),
+      name: c.name,
+      slug: c.slug,
+      icon_key: c.iconKey,
+      description: c.description,
+    })),
+    trendingPackages: trendingRaw.map((p) => formatPackageCard(p, wishlistedKeys)),
+    featuredDestinations: featuredDestinationsRaw.map((d) => ({
+      id: d.legacyId || String(d._id),
+      name: d.name,
+      slug: d.slug,
+      country: d.country,
+      region: d.region,
+      short_tagline: d.shortTagline,
+      image_url: d.imageUrl,
+      display_order: d.displayOrder,
+    })),
+    activeOffer: activeOfferRaw
+      ? {
+          id: activeOfferRaw.legacyId || String(activeOfferRaw._id),
+          title: activeOfferRaw.title,
+          promo_code: activeOfferRaw.code,
+          discount_type: activeOfferRaw.discountType,
+          discount_value: activeOfferRaw.discountValue,
+          max_discount: activeOfferRaw.maxDiscount,
+          valid_from: activeOfferRaw.validFrom,
+          valid_until: activeOfferRaw.validTo,
+        }
+      : null,
   };
 };
 
-export const getTrendingPackages = async ({ region = 'all', userId = null }) => {
+export const getTrendingPackages = async ({ region = 'all', userId = null } = {}) => {
   const normalizedRegion = String(region || 'all').toLowerCase();
-  const params = [];
-  let regionClause = '';
-
+  const query = { isActive: true };
   if (normalizedRegion === 'india' || normalizedRegion === 'international') {
-    regionClause = 'AND tp.region = ?';
-    params.push(normalizedRegion);
+    query.region = normalizedRegion;
   }
 
-  const [rows] = await pool.query(
-    `SELECT tp.id, tp.title, tp.slug, tp.subtitle, tp.region, tp.trip_style,
-            tp.duration_days, tp.duration_nights, tp.duration_label,
-            tp.base_price, tp.currency, tp.hero_image_url,
-            d.name AS destination_name, d.slug AS destination_slug, d.country
-     FROM tour_packages tp
-     LEFT JOIN destinations d ON tp.destination_id = d.id
-     WHERE tp.is_active = 1 ${regionClause}
-     ORDER BY tp.is_trending DESC, tp.trending_order ASC, tp.id ASC
-     LIMIT 3`,
-    params
-  );
+  const rows = await Package.find(query)
+    .sort({ isTrending: -1, trendingOrder: 1, legacyId: 1 })
+    .limit(3)
+    .lean();
 
-  return attachPackageInclusionsAndWishlist(rows, userId);
-};
-
-export const getDestinationSuggestions = async (query = '') => {
-  const trimmed = String(query || '').trim();
-  if (!trimmed) {
-    const [rows] = await pool.query(
-      `SELECT id, name, slug, country, region, state_or_province, short_tagline
-       FROM destinations
-       WHERE is_active = 1
-       ORDER BY is_featured DESC, display_order ASC, name ASC
-       LIMIT 10`
-    );
-    return rows;
+  let wishlistedKeys = new Set();
+  if (userId && rows.length) {
+    const wl = await Wishlist.find({
+      userId,
+      packageKey: { $in: rows.map((p) => p.packageId) },
+    })
+      .select('packageKey')
+      .lean();
+    wishlistedKeys = new Set(wl.map((w) => w.packageKey));
   }
 
-  const likePattern = `%${trimmed}%`;
-  const [rows] = await pool.query(
-    `SELECT id, name, slug, country, region, state_or_province, short_tagline
-     FROM destinations
-     WHERE is_active = 1
-       AND (name LIKE ? OR country LIKE ? OR state_or_province LIKE ?)
-     ORDER BY
-       CASE WHEN name LIKE ? THEN 0 ELSE 1 END,
-       is_featured DESC,
-       name ASC
-     LIMIT 10`,
-    [likePattern, likePattern, likePattern, `${trimmed}%`]
-  );
-  return rows;
-};
-
-export const searchPackages = async ({
-  destination = '',
-  tripStyle = '',
-  category = '',
-  region = '',
-  days = null,
-  userId = null,
-}) => {
-  const conditions = ['tp.is_active = 1'];
-  const params = [];
-
-  if (destination && destination.trim()) {
-    const pattern = `%${destination.trim()}%`;
-    conditions.push('(d.name LIKE ? OR d.country LIKE ? OR d.slug LIKE ? OR tp.title LIKE ?)');
-    params.push(pattern, pattern, pattern, pattern);
-  }
-
-  if (tripStyle && tripStyle !== 'Any style') {
-    conditions.push('LOWER(tp.trip_style) = LOWER(?)');
-    params.push(tripStyle.trim());
-  }
-
-  if (category && category.trim()) {
-    conditions.push('(LOWER(tc.slug) = LOWER(?) OR LOWER(tc.name) = LOWER(?))');
-    params.push(category.trim(), category.trim());
-  }
-
-  if (region && (region === 'india' || region === 'international')) {
-    conditions.push('tp.region = ?');
-    params.push(region);
-  }
-
-  if (days && Number(days) > 0) {
-    conditions.push('tp.duration_days <= ?');
-    params.push(Number(days) + 2);
-  }
-
-  const [rows] = await pool.query(
-    `SELECT tp.id, tp.title, tp.slug, tp.subtitle, tp.description, tp.region, tp.trip_style,
-            tp.duration_days, tp.duration_nights, tp.duration_label,
-            tp.base_price, tp.currency, tp.hero_image_url,
-            d.name AS destination_name, d.slug AS destination_slug, d.country,
-            tc.name AS category_name, tc.slug AS category_slug,
-            ta.agency_name
-     FROM tour_packages tp
-     LEFT JOIN destinations d ON tp.destination_id = d.id
-     LEFT JOIN travel_categories tc ON tp.category_id = tc.id
-     LEFT JOIN travel_agencies ta ON tp.agency_id = ta.id
-     WHERE ${conditions.join(' AND ')}
-     ORDER BY tp.is_trending DESC, tp.trending_order ASC, tp.base_price ASC`,
-    params
-  );
-
-  return attachPackageInclusionsAndWishlist(rows, userId);
-};
-
-export default {
-  getHomeData,
-  getTrendingPackages,
-  getDestinationSuggestions,
-  searchPackages,
+  return rows.map((p) => formatPackageCard(p, wishlistedKeys));
 };

@@ -1,5 +1,9 @@
 import crypto from 'crypto';
-import pool from '../config/database.js';
+import mongoose, {
+  Package,
+  BookingQuote,
+  PackageCustomizationDraft,
+} from '../config/database.js';
 
 export const ROOM_CATALOG = {
   'classic-queen': {
@@ -102,48 +106,49 @@ export const fetchDatabasePackageByIdOrSlug = async (packageId) => {
   const key = String(packageId || '').trim();
   if (!key) return null;
 
-  const isNumeric = /^\d+$/.test(key);
-  const [rows] = await pool.query(
-    `SELECT tp.*, d.name AS destination_name, d.slug AS destination_slug, d.country
-     FROM tour_packages tp
-     LEFT JOIN destinations d ON tp.destination_id = d.id
-     WHERE tp.is_active = 1 AND (${isNumeric ? 'tp.id = ?' : 'tp.slug = ?'})
-     LIMIT 1`,
-    [isNumeric ? Number(key) : key]
-  );
+  const orConditions = [{ packageId: key }, { slug: key.toLowerCase() }];
+  if (/^\d+$/.test(key)) {
+    orConditions.push({ legacyId: Number(key) });
+  }
+  if (mongoose.Types.ObjectId.isValid(key)) {
+    orConditions.push({ _id: key });
+  }
 
-  if (!rows.length) return null;
-  const pkg = rows[0];
-
-  const [inclusions] = await pool.query(
-    `SELECT inclusion_type, label, details, is_included
-     FROM package_inclusions
-     WHERE package_id = ?
-     ORDER BY id ASC`,
-    [pkg.id]
-  );
-
-  const [itinerary] = await pool.query(
-    `SELECT day_number, title, description, meals_included, stay_info
-     FROM package_itinerary
-     WHERE package_id = ?
-     ORDER BY day_number ASC`,
-    [pkg.id]
-  );
-
-  const [images] = await pool.query(
-    `SELECT image_url, caption, is_primary, display_order
-     FROM package_images
-     WHERE package_id = ?
-     ORDER BY is_primary DESC, display_order ASC, id ASC`,
-    [pkg.id]
-  );
+  const pkg = await Package.findOne({ isActive: true, $or: orConditions }).lean();
+  if (!pkg) return null;
 
   return {
-    ...pkg,
-    inclusions,
-    itinerary,
-    images,
+    id: pkg.legacyId || pkg.packageId || String(pkg._id),
+    packageId: pkg.packageId,
+    title: pkg.title,
+    slug: pkg.slug,
+    subtitle: pkg.subtitle,
+    description: pkg.description,
+    region: pkg.region,
+    trip_style: pkg.tripStyle,
+    duration_days: pkg.duration?.days,
+    duration_nights: pkg.duration?.nights,
+    duration_label: pkg.duration?.label,
+    base_price: pkg.pricing?.adultPrice,
+    currency: pkg.pricing?.currency || 'INR',
+    hero_image_url: pkg.heroImageUrl,
+    cancellation_policy: pkg.policies?.cancellationPolicy || null,
+    destination_name: pkg.destinationName,
+    destination_slug: pkg.destinationSlug,
+    country: pkg.country,
+    inclusions: pkg.inclusions || [],
+    itinerary: (pkg.itinerary || []).map((d) => ({
+      day_number: d.dayNumber,
+      title: d.title,
+      description: d.description,
+      meals_included: d.mealsIncluded,
+      stay_info: d.stayInfo,
+    })),
+    images: (pkg.images || []).map((url, idx) => ({
+      image_url: url,
+      is_primary: idx === 0,
+      display_order: idx,
+    })),
   };
 };
 
@@ -169,10 +174,8 @@ export const calculateServerPackageQuote = ({
   const childBaseCost = Math.round(safeChildren * safeBase * childPriceRate);
   const basePackageCost = adultBaseCost + childBaseCost;
 
-  // Room capacity: default 2 guests per room (or room maxOccupancy when higher? Keep standard 2 guests/room)
   const roomsNeeded = Math.max(1, Math.ceil(totalTravellers / 2));
 
-  // Verify hotel nights coverage if hotelStays provided
   let roomUpgradeCost = 0;
   const stayNightsSum = hotelStays.reduce((sum, s) => sum + Math.max(0, Number(s.nights) || 0), 0);
   if (hotelStays.length > 0 && stayNightsSum !== Number(durationNights)) {
@@ -200,12 +203,10 @@ export const calculateServerPackageQuote = ({
     roomUpgradeCost += roomMeta.upgradePerRoomPerNight * stayRooms * Number(stay.nights || 0);
   }
 
-  // Vehicle capacity & pricing
   const vehicleMeta = VEHICLE_CATALOG[selectedVehicleId] || VEHICLE_CATALOG['ac-sedan'];
   const vehiclesRequired = Math.max(1, Math.ceil(totalTravellers / vehicleMeta.capacity));
   const vehicleUpgradeCost = vehicleMeta.upgradePerVehicle * vehiclesRequired;
 
-  // Optional activities deduplicated by ID
   const seenActivityIds = new Set();
   let activitiesCost = 0;
   for (const act of selectedActivities) {
@@ -262,44 +263,24 @@ export const calculateServerPackageQuote = ({
 };
 
 export const getCustomizationDraft = async (userId, packageKey) => {
-  const [rows] = await pool.query(
-    `SELECT package_key, travel_date, adults, children, trip_style, state_json, updated_at
-     FROM package_customization_drafts
-     WHERE user_id = ? AND package_key = ?
-     LIMIT 1`,
-    [userId, packageKey]
-  );
-  if (!rows.length) return null;
-  const row = rows[0];
-  return {
-    ...row,
-    state: typeof row.state_json === 'string' ? JSON.parse(row.state_json) : row.state_json,
-  };
+  return PackageCustomizationDraft.findOne({ userId, packageKey }).lean();
 };
 
 export const upsertCustomizationDraft = async (userId, packageKey, payload) => {
   const { travelDate, adults, children, tripStyle, state } = payload;
-  await pool.query(
-    `INSERT INTO package_customization_drafts
-       (user_id, package_key, travel_date, adults, children, trip_style, state_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE
-       travel_date = VALUES(travel_date),
-       adults = VALUES(adults),
-       children = VALUES(children),
-       trip_style = VALUES(trip_style),
-       state_json = VALUES(state_json)`,
-    [
-      userId,
-      packageKey,
-      travelDate,
-      Number(adults || 2),
-      Number(children || 0),
-      tripStyle || null,
-      JSON.stringify(state || {}),
-    ]
-  );
-  return getCustomizationDraft(userId, packageKey);
+  return PackageCustomizationDraft.findOneAndUpdate(
+    { userId, packageKey },
+    {
+      $set: {
+        travelDate,
+        adults: Number(adults || 2),
+        children: Number(children || 0),
+        tripStyle: tripStyle || null,
+        state: state || {},
+      },
+    },
+    { upsert: true, new: true }
+  ).lean();
 };
 
 export const createBookingDraft = async ({
@@ -309,7 +290,6 @@ export const createBookingDraft = async ({
   destination,
   travelDate,
   durationDays,
-  durationNights,
   isSample,
   customization,
   quote,
@@ -327,27 +307,23 @@ export const createBookingDraft = async ({
   const endDate = addDaysToLocalDate(travelDate, Math.max(1, Number(durationDays || 1) - 1));
   const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
 
-  await pool.query(
-    `INSERT INTO booking_quotes
-       (draft_id, user_id, package_key, package_title, destination, travel_date, end_date,
-        adults, children, is_sample, customization_json, pricing_breakdown_json, total_amount, currency, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 'INR', ?)`,
-    [
-      draftId,
-      userId,
-      packageKey,
-      packageTitle,
-      destination,
-      travelDate,
-      endDate,
-      quote.adults,
-      quote.children,
-      JSON.stringify(customization || {}),
-      JSON.stringify(quote),
-      quote.finalTotal,
-      expiresAt,
-    ]
-  );
+  await BookingQuote.create({
+    draftId,
+    userId,
+    packageKey,
+    packageTitle,
+    destination,
+    travelDate,
+    endDate,
+    adults: quote.adults,
+    children: quote.children,
+    isSample: false,
+    customization: customization || {},
+    pricingBreakdown: quote,
+    totalAmount: quote.finalTotal,
+    currency: 'INR',
+    expiresAt,
+  });
 
   return {
     draftId,
@@ -362,26 +338,23 @@ export const createBookingDraft = async ({
 };
 
 export const getBookingDraftById = async (userId, draftId) => {
-  const [rows] = await pool.query(
-    `SELECT draft_id, package_key, package_title, destination, travel_date, end_date,
-            adults, children, is_sample, customization_json, pricing_breakdown_json,
-            total_amount, currency, status, expires_at, created_at
-     FROM booking_quotes
-     WHERE draft_id = ? AND user_id = ?
-     LIMIT 1`,
-    [draftId, userId]
-  );
-  if (!rows.length) return null;
-  const row = rows[0];
+  const doc = await BookingQuote.findOne({ draftId, userId }).lean();
+  if (!doc) return null;
   return {
-    ...row,
-    customization:
-      typeof row.customization_json === 'string'
-        ? JSON.parse(row.customization_json)
-        : row.customization_json,
-    quote:
-      typeof row.pricing_breakdown_json === 'string'
-        ? JSON.parse(row.pricing_breakdown_json)
-        : row.pricing_breakdown_json,
+    draft_id: doc.draftId,
+    package_key: doc.packageKey,
+    package_title: doc.packageTitle,
+    destination: doc.destination,
+    travel_date: doc.travelDate,
+    end_date: doc.endDate,
+    adults: doc.adults,
+    children: doc.children,
+    is_sample: doc.isSample,
+    customization: doc.customization,
+    quote: doc.pricingBreakdown,
+    total_amount: doc.totalAmount,
+    currency: doc.currency,
+    status: doc.status,
+    expires_at: doc.expiresAt,
   };
 };

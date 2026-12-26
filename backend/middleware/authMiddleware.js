@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
-import pool from '../config/database.js';
+import mongoose from 'mongoose';
+import { User, UserSession } from '../config/database.js';
 import { AppError } from './errorMiddleware.js';
 
 const extractToken = (req) => {
@@ -14,30 +15,35 @@ const extractToken = (req) => {
 };
 
 const fetchVerifiedUser = async (userId, sessionId = null) => {
-  const [rows] = await pool.query(
-    `SELECT id, full_name, first_name, last_name, username, email, mobile,
-            avatar_url, profile_image, phone, role, status,
-            is_verified, is_active, email_verified_at, mobile_verified_at
-     FROM users
-     WHERE id = ? AND is_active = 1 AND COALESCE(status, 'active') = 'active'
-     LIMIT 1`,
-    [userId]
-  );
+  if (!userId) return null;
 
-  const user = rows[0];
+  const query = mongoose.Types.ObjectId.isValid(String(userId))
+    ? { _id: userId, isActive: true, status: 'active' }
+    : /^\d+$/.test(String(userId))
+      ? { legacyId: Number(userId), isActive: true, status: 'active' }
+      : null;
+
+  if (!query) return null;
+
+  const user = await User.findOne(query).lean();
   if (!user) return null;
 
   if (sessionId) {
-    const [sessionRows] = await pool.query(
-      `SELECT id FROM user_sessions
-       WHERE session_id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > NOW()
-       LIMIT 1`,
-      [sessionId, userId]
-    );
-    if (!sessionRows.length) return null;
+    const activeSession = await UserSession.findOne({
+      sessionId,
+      userId: user._id,
+      revokedAt: null,
+      expiresAt: { $gt: new Date() },
+    })
+      .select('_id')
+      .lean();
+    if (!activeSession) return null;
   }
 
-  return user;
+  return {
+    ...user,
+    id: String(user._id),
+  };
 };
 
 export const authenticate = async (req, res, next) => {

@@ -1,0 +1,5 @@
+[
+ {"id":"dubai-01","destination":"Dubai","name":"Dubai Highlights Express","days":4,"nights":3,"includes":"City tour · Burj Khalifa level 124 · Transfers","bases":["Downtown Dubai","Dubai Marina"]},
+ {"id":"thailand-02","destination":"Thailand","name":"Phuket & Krabi Island Explorer","days":6,"nights":5,"includes":"Phi Phi Island Tour · Four Island Cruise · Transfers","bases":["Phuket","Krabi"]},
+ {"id":"qatar-01","destination":"Doha","name":"Doha Highlights Express","days":4,"nights":3,"includes":"City tour · Souq Waqif · Dhow cruise","bases":["Doha"]}
+]

@@ -3,13 +3,21 @@ import dotenv from 'dotenv';
 import helmet from 'helmet';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
-import { testDatabaseConnection, closeDatabasePool } from './config/database.js';
+import { createRequire } from 'module';
+import rateLimit from 'express-rate-limit';
+import {
+  connectMongo,
+  testDatabaseConnection,
+  closeDatabasePool,
+  AiPackageDraft,
+} from './config/database.js';
 import homeRoutes from './routes/homeRoutes.js';
 import authRoutes from './routes/authRoutes.js';
 import bookingRoutes from './routes/bookingRoutes.js';
 import wishlistRoutes from './routes/wishlistRoutes.js';
 import catalogRoutes from './routes/catalogRoutes.js';
 import packageRoutes from './routes/packageRoutes.js';
+import { fetchDatabasePackageByIdOrSlug } from './services/packageCustomizationService.js';
 import { notFoundHandler, errorHandler } from './middleware/errorMiddleware.js';
 
 dotenv.config();
@@ -17,7 +25,6 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Render runs behind a reverse proxy; required for express-rate-limit & accurate req.ip
 app.set('trust proxy', 1);
 
 const normalizeOrigin = (origin) => String(origin || '').trim().replace(/\/+$/, '');
@@ -103,6 +110,7 @@ app.get('/api/ready', async (_req, res) => {
       success: true,
       status: 'ready',
       database: 'connected',
+      provider: 'mongodb',
     });
   } catch (error) {
     console.error('[Readiness] Database check failed:', error.message);
@@ -112,6 +120,34 @@ app.get('/api/ready', async (_req, res) => {
       message: 'Database connection unavailable.',
     });
   }
+});
+
+// Mount Gemini AI package details endpoint with MongoDB caching & rate limiting
+const require = createRequire(import.meta.url);
+const voyantraAi = require('./voyantra-ai/index.cjs');
+const aiGuard = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'rate_limited' },
+});
+voyantraAi.mount(app, {
+  AiDraftModel: AiPackageDraft,
+  guard: aiGuard,
+  lookup: async (id) => {
+    const pkg = await fetchDatabasePackageByIdOrSlug(id);
+    if (!pkg) return null;
+    return {
+      id: String(pkg.packageId || pkg.id),
+      name: pkg.title,
+      destination: pkg.destination_name || 'India',
+      days: Number(pkg.duration_days || 4),
+      nights: Number(pkg.duration_nights || 3),
+      includes:
+        (pkg.inclusions || []).map((i) => i.label || i).join(' · ') || 'Stay · Meals · Transfers',
+    };
+  },
 });
 
 app.use('/api', homeRoutes);
@@ -124,25 +160,39 @@ app.use('/api/wishlist', wishlistRoutes);
 app.use(notFoundHandler);
 app.use(errorHandler);
 
-const server = app.listen(PORT, '0.0.0.0', () => {
-  console.log('Server running on port ' + PORT);
-});
-
-const shutdown = async (signal) => {
-  console.log(`[Server] Received ${signal}. Shutting down gracefully...`);
-  server.close(async () => {
+const startServer = async () => {
+  if (process.env.MONGODB_URI) {
     try {
-      await closeDatabasePool();
-      console.log('[Server] Database pool closed.');
-      process.exit(0);
+      await connectMongo();
     } catch (err) {
-      console.error('[Server] Error closing database pool:', err.message);
-      process.exit(1);
+      console.error('[Server] Initial MongoDB connection failed:', err.message);
     }
+  } else {
+    console.warn('[Server] MONGODB_URI is not set; database-backed routes will return 503.');
+  }
+
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    console.log('Server running on port ' + PORT);
   });
+
+  const shutdown = async (signal) => {
+    console.log(`[Server] Received ${signal}. Shutting down gracefully...`);
+    server.close(async () => {
+      try {
+        await closeDatabasePool();
+        console.log('[Server] MongoDB connection closed.');
+        process.exit(0);
+      } catch (err) {
+        console.error('[Server] Error closing MongoDB connection:', err.message);
+        process.exit(1);
+      }
+    });
+  };
+
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
 };
 
-process.on('SIGINT', () => shutdown('SIGINT'));
-process.on('SIGTERM', () => shutdown('SIGTERM'));
+startServer();
 
 export default app;
