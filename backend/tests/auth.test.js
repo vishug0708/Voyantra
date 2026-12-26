@@ -470,3 +470,37 @@ test('Imported snake_case user with password_hash and numeric is_active authenti
   assert.equal(res.user.isVerified, true);
   assert.ok(res.token);
 });
+
+test('EmailOtpVerification and UserSession accept both numeric _id=1 and ObjectId userId without CastError', async () => {
+  const otpDocNumeric = new EmailOtpVerification({
+    challengeId: 'ch-num-1',
+    userId: 1,
+    email: 'legacy1@voyantra.in',
+    purpose: 'login',
+    otpDigest: 'abc123',
+    expiresAt: new Date(Date.now() + 60000),
+  });
+  assert.equal(otpDocNumeric.validateSync(), undefined);
+
+  const sessionDocNumeric = new UserSession({
+    sessionId: 'sess-num-1',
+    userId: 1,
+    expiresAt: new Date(Date.now() + 60000),
+  });
+  assert.equal(sessionDocNumeric.validateSync(), undefined);
+
+  const state = await setupMockMongoose();
+  state.users.push({
+    _id: 1,
+    id: 1,
+    full_name: 'Numeric ID Traveller',
+    email: 'num1@voyantra.in',
+    role: 'user',
+    status: 'active',
+    is_active: 1,
+  });
+
+  const otpRes = await authService.sendUserLoginOtp({ email: 'num1@voyantra.in' });
+  assert.ok(otpRes.challengeId);
+  assert.equal(state.otps[state.otps.length - 1].userId, 1);
+});

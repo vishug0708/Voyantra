@@ -24,10 +24,10 @@ const fetchVerifiedUser = async (userId, sessionId = null) => {
     ],
   };
 
-  const idCondition = mongoose.Types.ObjectId.isValid(String(userId))
-    ? { _id: userId }
-    : /^\d+$/.test(String(userId))
-      ? { $or: [{ legacyId: Number(userId) }, { id: Number(userId) }] }
+  const idCondition = /^\d+$/.test(String(userId))
+    ? { $or: [{ _id: Number(userId) }, { legacyId: Number(userId) }, { id: Number(userId) }] }
+    : mongoose.Types.ObjectId.isValid(String(userId))
+      ? { _id: userId }
       : null;
 
   if (!idCondition) return null;

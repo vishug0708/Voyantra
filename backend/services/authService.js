@@ -86,25 +86,26 @@ const createUserSession = async ({
   const sessionId = crypto.randomUUID();
   const days = rememberMe ? 30 : 7;
   const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
-  const uid = user._id || user.id;
+  const uid = user._id ?? user.id;
 
-  await UserSession.create({
-    sessionId,
-    userId: uid,
-    legacyUserId: user.legacyId || null,
-    userAgent: userAgent ? userAgent.slice(0, 480) : null,
-    ipAddress: ipAddress || null,
-    rememberMe: Boolean(rememberMe),
-    expiresAt,
-  });
-
-  await User.updateOne({ _id: uid }, { $set: { lastLoginAt: new Date() } });
+  await Promise.all([
+    UserSession.create({
+      sessionId,
+      userId: uid,
+      legacyUserId: user.legacyId ?? (typeof user.id === 'number' ? user.id : null),
+      userAgent: userAgent ? userAgent.slice(0, 480) : null,
+      ipAddress: ipAddress || null,
+      rememberMe: Boolean(rememberMe),
+      expiresAt,
+    }),
+    User.updateOne({ _id: uid }, { $set: { lastLoginAt: new Date() } }),
+  ]);
 
   const token = signSessionJwt({ user, sessionId, rememberMe });
   return { token, sessionId };
 };
 
-const recordLoginAttempt = async ({
+const recordLoginAttempt = ({
   userId = null,
   identifier,
   authMethod,
@@ -113,19 +114,16 @@ const recordLoginAttempt = async ({
   userAgent = null,
   failureReason = null,
 }) => {
-  try {
-    await LoginHistory.create({
-      userId,
-      identifier: String(identifier || '').slice(0, 155),
-      authMethod,
-      success: status === 'success',
-      ipAddress: ipAddress || null,
-      userAgent: userAgent ? userAgent.slice(0, 480) : null,
-      failureReason: failureReason || null,
-    });
-  } catch {
-    // Non-blocking audit log
-  }
+  // Non-blocking audit log so login response is never delayed
+  void LoginHistory.create({
+    userId,
+    identifier: String(identifier || '').slice(0, 155),
+    authMethod,
+    success: status === 'success',
+    ipAddress: ipAddress || null,
+    userAgent: userAgent ? userAgent.slice(0, 480) : null,
+    failureReason: failureReason || null,
+  }).catch(() => {});
 };
 
 const dispatchOtpEmail = async ({ toEmail, fullName, otp, purpose }) => {

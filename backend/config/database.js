@@ -14,6 +14,22 @@ let connectionPromise = null;
 // Fail fast instead of hanging 10000ms buffering operations when disconnected
 mongoose.set('bufferCommands', false);
 
+const isValidUserId = (v) =>
+  v === null ||
+  v === undefined ||
+  mongoose.Types.ObjectId.isValid(String(v)) ||
+  (typeof v === 'number' && Number.isInteger(v) && v > 0);
+
+const userIdRefField = (required = false) => ({
+  type: mongoose.Schema.Types.Mixed,
+  ref: 'User',
+  required,
+  validate: {
+    validator: isValidUserId,
+    message: 'Invalid user reference ID.',
+  },
+});
+
 export const connectMongo = async () => {
   if (mongoose.connection.readyState === 1) {
     return mongoose.connection;
@@ -139,7 +155,7 @@ const pendingRegistrationSchema = new mongoose.Schema(
 const emailOtpSchema = new mongoose.Schema(
   {
     challengeId: { type: String, required: true, unique: true, index: true },
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    userId: userIdRefField(false),
     pendingRegistrationId: { type: mongoose.Schema.Types.ObjectId, ref: 'PendingRegistration', default: null },
     email: { type: String, required: true, trim: true, lowercase: true, index: true },
     purpose: { type: String, enum: ['registration', 'login', 'password_reset'], required: true },
@@ -159,7 +175,7 @@ emailOtpSchema.index({ email: 1, purpose: 1, consumedAt: 1 });
 const userSessionSchema = new mongoose.Schema(
   {
     sessionId: { type: String, required: true, unique: true },
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    userId: { ...userIdRefField(true), index: true },
     legacyUserId: { type: Number, default: null },
     rememberMe: { type: Boolean, default: false },
     ipAddress: { type: String, default: null },
@@ -172,7 +188,7 @@ const userSessionSchema = new mongoose.Schema(
 
 const authIdentitySchema = new mongoose.Schema(
   {
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    userId: { ...userIdRefField(true), index: true },
     legacyUserId: { type: Number, default: null },
     provider: { type: String, enum: ['google', 'local'], required: true },
     providerUserId: { type: String, required: true },
@@ -184,7 +200,7 @@ authIdentitySchema.index({ provider: 1, providerUserId: 1 }, { unique: true });
 
 const loginHistorySchema = new mongoose.Schema(
   {
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
+    userId: { ...userIdRefField(false), index: true },
     legacyUserId: { type: Number, default: null },
     identifier: { type: String, default: null },
     authMethod: { type: String, enum: ['password', 'email_otp', 'google'], required: true },
@@ -198,7 +214,7 @@ const loginHistorySchema = new mongoose.Schema(
 
 const passwordResetTokenSchema = new mongoose.Schema(
   {
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    userId: { ...userIdRefField(true), index: true },
     tokenHash: { type: String, required: true, unique: true },
     usedAt: { type: Date, default: null },
     expiresAt: { type: Date, required: true, index: { expireAfterSeconds: 0 } },
@@ -447,7 +463,7 @@ const offerSchema = new mongoose.Schema(
 const wishlistSchema = new mongoose.Schema(
   {
     legacyId: { type: Number, index: { unique: true, sparse: true } },
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    userId: { ...userIdRefField(true), index: true },
     legacyUserId: { type: Number, default: null },
     packageId: { type: mongoose.Schema.Types.ObjectId, ref: 'Package', default: null },
     legacyPackageId: { type: Number, default: null },
@@ -462,7 +478,7 @@ const bookingSchema = new mongoose.Schema(
     legacyId: { type: Number, index: { unique: true, sparse: true } },
     bookingCode: { type: String, required: true, unique: true, trim: true },
     idempotencyKey: { type: String, default: null },
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    userId: { ...userIdRefField(true), index: true },
     legacyUserId: { type: Number, default: null },
     packageId: { type: mongoose.Schema.Types.ObjectId, ref: 'Package', default: null },
     legacyPackageId: { type: Number, default: null },
@@ -539,7 +555,7 @@ const paymentSchema = new mongoose.Schema(
     legacyId: { type: Number, index: { unique: true, sparse: true } },
     bookingId: { type: mongoose.Schema.Types.ObjectId, ref: 'Booking', required: true, index: true },
     legacyBookingId: { type: Number, default: null },
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    userId: { ...userIdRefField(true), index: true },
     razorpayOrderId: { type: String, default: null, index: true },
     razorpayPaymentId: { type: String, default: null },
     razorpaySignature: { type: String, default: null },
@@ -561,7 +577,7 @@ const refundSchema = new mongoose.Schema(
     legacyId: { type: Number, index: { unique: true, sparse: true } },
     bookingId: { type: mongoose.Schema.Types.ObjectId, ref: 'Booking', required: true, index: true },
     paymentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Payment', default: null },
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    userId: userIdRefField(true),
     razorpayRefundId: { type: String, default: null },
     refundAmount: { type: Number, required: true },
     currency: { type: String, default: 'INR' },
@@ -576,7 +592,7 @@ const reviewSchema = new mongoose.Schema(
   {
     legacyId: { type: Number, index: { unique: true, sparse: true } },
     bookingId: { type: mongoose.Schema.Types.ObjectId, ref: 'Booking', required: true, unique: true },
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    userId: { ...userIdRefField(true), index: true },
     packageId: { type: mongoose.Schema.Types.ObjectId, ref: 'Package', default: null, index: true },
     rating: { type: Number, required: true, min: 1, max: 5 },
     title: { type: String, default: null },
@@ -588,7 +604,7 @@ const reviewSchema = new mongoose.Schema(
 
 const packageCustomizationDraftSchema = new mongoose.Schema(
   {
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    userId: userIdRefField(true),
     packageKey: { type: String, required: true, trim: true },
     travelDate: { type: String, required: true },
     adults: { type: Number, default: 2 },
@@ -603,7 +619,7 @@ packageCustomizationDraftSchema.index({ userId: 1, packageKey: 1 }, { unique: tr
 const bookingQuoteSchema = new mongoose.Schema(
   {
     draftId: { type: String, required: true, unique: true },
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    userId: { ...userIdRefField(true), index: true },
     packageKey: { type: String, required: true },
     packageTitle: { type: String, required: true },
     destination: { type: String, required: true },
