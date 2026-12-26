@@ -29,7 +29,7 @@ function prepare(raw){
  start+=split[i]
  return block
  })
- return {id,name,destination,days,nights,includes,stays}
+ return {id,name,destination,days,nights,includes,stays,summary:typeof raw.summary==='string'?raw.summary.slice(0,1200):''}
 }
 async function generate(p){
  const key=process.env.GEMINI_API_KEY?.trim()
@@ -46,21 +46,74 @@ async function generate(p){
  if(out?.finishReason!=='STOP')throw Error('incomplete_draft')
  return validate(JSON.parse(out.content.parts.filter(v=>!v.thought).map(v=>v.text).join('')),p)
 }
-function mongoCache(AiDraftModel){
+// Pass the connected native Db, e.g. mongoose.connection.db.
+function mongoCache(db){
+ const c=db.collection('voyantra_ai_drafts')
  return {
- async get(key){
- const doc=await AiDraftModel.findOne({cacheKey:key}).lean()
- if(!doc)return null
- if(doc.payload)return doc.payload
- return {overview:doc.overview,highlights:doc.highlights,itinerary:doc.itinerary,faq:doc.faq}
- },
- async put(key,id,data){
- await AiDraftModel.findOneAndUpdate(
- {cacheKey:key},
- {$set:{cacheKey:key,packageId:id,modelName:model,overview:data.overview,highlights:data.highlights,itinerary:data.itinerary,faq:data.faq,payload:data,generationStatus:'generated',generatedAt:new Date()}},
- {upsert:true,new:true}
- )
- }}
+  async get(key){
+   const row=await c.findOne({_id:key},{projection:{payload:1}})
+   return row?.payload
+  },
+  async put(key,id,data){
+   await c.updateOne({_id:key},{$set:{packageId:id,payload:data,generatedAt:new Date()}},{upsert:true})
+  }
+ }
+}
+
+// Adapter for the 32-table export. Supply a custom lookup for other catalogues.
+function catalogLookup(db){
+ return async id=>{
+  const selector=/^[1-9]\d*$/.test(id)&&Number.isSafeInteger(Number(id))?{id:Number(id)}:{slug:id}
+  const active={is_active:{$in:[true,1]}}
+  const p=await db.collection('tour_packages').findOne({...selector,...active})
+  if(!p)return null
+  if(!Number.isSafeInteger(p.id)||!Number.isSafeInteger(p.destination_id))throw Error('review_required')
+  const [dest,rows]=await Promise.all([
+   db.collection('destinations').findOne({id:p.destination_id,...active}),
+   db.collection('package_inclusions').find({package_id:p.id}).sort({id:1}).toArray()
+  ])
+  if(!dest)return null
+  const labels=flag=>rows.filter(r=>r.is_included===flag||r.is_included===Number(flag))
+    .map(r=>[r.label,r.details].filter(Boolean).join(' — '))
+  return {id,name:p.title,destination:dest.name,days:p.duration_days,nights:p.duration_nights,
+   summary:p.subtitle||p.description||'',includes:labels(true),exclusions:labels(false),
+   policies:p.cancellation_policy?[p.cancellation_policy]:[],
+   adultPaise:p.currency==='INR'&&typeof p.base_price==='number'?Math.round(p.base_price*100):null}
+ }
+}
+
+// Server-owned rates only. Every selected upgrade is a delta over the included option.
+function quote(p,selection){
+ const plan=prepare(p)
+ const {adults,children=0,rooms=1,optionIds=[]}=selection||{}
+ const count=(n,min)=>Number.isSafeInteger(n)&&n>=min&&n<=100
+ const money=n=>Number.isSafeInteger(n)&&n>=0
+ if(!count(adults,1)||!count(children,0)||!count(rooms,1)||rooms>adults||
+    !Array.isArray(optionIds)||optionIds.length>100||new Set(optionIds).size!==optionIds.length)throw Error('invalid_selection')
+ if(!money(p.adultPaise)||(children&&!money(p.childPaise)))throw Error('rate_unavailable')
+ const lines=[{name:'Adults',amount:adults*p.adultPaise}]
+ if(children)lines.push({name:'Children',amount:children*p.childPaise})
+ const groups=new Set()
+ for(const id of optionIds){
+  const matches=[...p.rooms??[],...p.transfers??[],...p.activities??[]].filter(o=>o.id===id)
+  if(typeof id!=='string'||!id||matches.length!==1)throw Error('invalid_selection')
+  const o=matches[0]
+  if(o.group&&groups.has(o.group))throw Error('invalid_selection')
+  if(o.group)groups.add(o.group)
+  if(o.day!=null&&(!count(o.day,1)||o.day>p.days))throw Error('invalid_selection')
+  if(o.capacity!=null&&(!count(o.capacity,1)||o.capacity<adults+children))throw Error('invalid_selection')
+  const multiplier=new Map([['trip',1],['person',adults+children],['room',rooms]])
+  if(o.unit==='roomNight'){
+   const stay=plan.stays[o.stayIndex]
+   if(!Number.isInteger(o.stayIndex)||!stay)throw Error('invalid_selection')
+   multiplier.set('roomNight',rooms*stay.nights)
+  }
+  if(!money(o.deltaPaise)||!multiplier.has(o.unit))throw Error('rate_unavailable')
+  lines.push({id,name:o.name,amount:o.deltaPaise*multiplier.get(o.unit)})
+ }
+ const totalPaise=lines.reduce((sum,line)=>sum+line.amount,0)
+ if(!money(totalPaise))throw Error('rate_unavailable')
+ return {currency:'INR',lines,totalPaise,preview:true,bookable:false}
 }
 function safe(e){
  return /^(missing_key|gemini_http_\d{3}|invalid_draft|incomplete_draft|review_required)$/.test(e.message)?e.message:'request_failed'
@@ -69,8 +122,8 @@ function service({cache,run=generate}){
  const pending=new Map(),cooldown=new Map()
  return async raw=>{
  const p=prepare(raw)
- const key=createHash('sha256').update(JSON.stringify(['v1',model,p])).digest('hex')
- const base={...p,preview:true,bookable:false,policies:raw.policies??['Confirm cancellation, change and payment terms with the operator.'],transfers:raw.transfers??[],rooms:raw.rooms??[]}
+ const key=createHash('sha256').update(JSON.stringify(['v2',model,p])).digest('hex')
+ const base={...p,exclusions:raw.exclusions??[],amenities:raw.amenities??[],access:raw.access??[],activities:raw.activities??[],preview:true,bookable:false,policies:raw.policies??['Confirm cancellation, change and payment terms with the operator.'],transfers:raw.transfers??[],rooms:raw.rooms??[]}
  const fallback=reason=>({source:'fallback',reason,overview:p.name+' · '+p.includes,highlights:p.includes.split(' · '),itinerary:[],faq:[{question:'What is listed?',answer:p.includes}]})
  async function load(){
  let saved
@@ -90,18 +143,25 @@ function service({cache,run=generate}){
  return {...base,...await pending.get(key)}
  }
 }
-function mount(app,{AiDraftModel,lookup,guard}){
- if(!AiDraftModel?.findOne||typeof lookup!=='function'||typeof guard!=='function')throw Error('Provide Mongoose AiPackageDraft model, package lookup and cost-control middleware')
- const get=service({cache:mongoCache(AiDraftModel)})
- app.get('/api/packages/:id/ai-details',guard,async(req,res)=>{
- try{
- const id=req.params.id
- if(!/^[a-zA-Z0-9_-]{1,100}$/.test(id))return res.status(400).json({error:'invalid_id'})
- const raw=await lookup(id)
- if(!raw||raw.id!==id)return res.status(404).json({error:'unknown_package'})
- res.set('Cache-Control','no-store').json(await get(raw))
- }catch(e){if(e.message==='review_required')return res.status(422).json({error:'review_required',bookable:false})
- res.status(503).json({error:'details_unavailable'})}
- })
+function mount(app,{db,lookup,guard,run}){
+ if(!db?.collection||typeof guard!=='function')throw Error('Provide connected MongoDB and rate limiting middleware')
+ const find=lookup??catalogLookup(db)
+ const get=service({cache:mongoCache(db),run})
+ const handle=fn=>async(req,res)=>{
+  res.set('Cache-Control','no-store')
+  try{
+   const id=req.params.id
+   if(!/^[a-zA-Z0-9_-]{1,100}$/.test(id))return res.status(400).json({error:'invalid_id'})
+   const raw=await find(id)
+   if(!raw||raw.id!==id)return res.status(404).json({error:'unknown_package'})
+   return res.json(await fn(raw,req))
+  }catch(e){
+   if(['review_required','invalid_selection','rate_unavailable'].includes(e.message))
+    return res.status(422).json({error:e.message,bookable:false})
+   return res.status(503).json({error:'details_unavailable'})
+  }
+ }
+ app.get('/api/packages/:id/ai-details',guard,handle(get))
+ app.post('/api/packages/:id/preview-quote',guard,handle((p,req)=>quote(p,req.body)))
 }
-module.exports={prepare,generate,service,mongoCache,mount,safe}
+module.exports={prepare,generate,service,mongoCache,catalogLookup,quote,mount,safe}

@@ -5,6 +5,16 @@ export const fetchPackageById = async (packageId, config = {}) => {
   return res.data;
 };
 
+export const fetchPackageAiDetails = async (packageId, config = {}) => {
+  const res = await api.get(`/packages/${encodeURIComponent(packageId)}/ai-details`, config);
+  return res.data;
+};
+
+export const requestPreviewQuote = async (packageId, payload, config = {}) => {
+  const res = await api.post(`/packages/${encodeURIComponent(packageId)}/preview-quote`, payload, config);
+  return res.data;
+};
+
 export const requestPackageQuote = async (packageId, payload) => {
   const res = await api.post(`/packages/${encodeURIComponent(packageId)}/quote`, payload);
   return res.data?.data;

@@ -122,34 +122,6 @@ app.get('/api/ready', async (_req, res) => {
   }
 });
 
-// Mount Gemini AI package details endpoint with MongoDB caching & rate limiting
-const require = createRequire(import.meta.url);
-const voyantraAi = require('./voyantra-ai/index.cjs');
-const aiGuard = rateLimit({
-  windowMs: 60 * 1000,
-  max: 30,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'rate_limited' },
-});
-voyantraAi.mount(app, {
-  AiDraftModel: AiPackageDraft,
-  guard: aiGuard,
-  lookup: async (id) => {
-    const pkg = await fetchDatabasePackageByIdOrSlug(id);
-    if (!pkg) return null;
-    return {
-      id: String(pkg.packageId || pkg.id),
-      name: pkg.title,
-      destination: pkg.destination_name || 'India',
-      days: Number(pkg.duration_days || 4),
-      nights: Number(pkg.duration_nights || 3),
-      includes:
-        (pkg.inclusions || []).map((i) => i.label || i).join(' · ') || 'Stay · Meals · Transfers',
-    };
-  },
-});
-
 // Ensure MongoDB is connected before handling database-dependent API routes
 const ensureDatabaseReady = async (req, res, next) => {
   if (mongoose.connection.readyState === 1) {
@@ -172,6 +144,51 @@ app.use('/api', (req, res, next) => {
     return next();
   }
   return ensureDatabaseReady(req, res, next);
+});
+
+// Mount Gemini AI package details & preview-quote endpoints with native MongoDB caching & rate limiting
+const require = createRequire(import.meta.url);
+const voyantraAi = require('./voyantra-ai/index.cjs');
+const aiGuard = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'rate_limited' },
+});
+const lazyNativeDb = {
+  collection(name) {
+    if (!mongoose.connection.db) {
+      throw new Error('Database connection unavailable.');
+    }
+    return mongoose.connection.db.collection(name);
+  },
+};
+const defaultCatalogLookup = voyantraAi.catalogLookup(lazyNativeDb);
+voyantraAi.mount(app, {
+  db: lazyNativeDb,
+  guard: aiGuard,
+  lookup: async (id) => {
+    const fromCatalog = await defaultCatalogLookup(id);
+    if (fromCatalog) return fromCatalog;
+    const pkg = await fetchDatabasePackageByIdOrSlug(id);
+    if (!pkg) return null;
+    return {
+      id,
+      name: pkg.title,
+      destination: pkg.destination_name || 'India',
+      days: Number(pkg.duration_days || 4),
+      nights: Number(pkg.duration_nights || 3),
+      summary: pkg.subtitle || pkg.description || '',
+      includes:
+        (pkg.inclusions || []).map((i) => i.label || i).join(' · ') || 'Stay · Meals · Transfers',
+      policies: pkg.cancellation_policy ? [pkg.cancellation_policy] : [],
+      adultPaise:
+        (pkg.currency || 'INR') === 'INR' && typeof pkg.base_price === 'number'
+          ? Math.round(pkg.base_price * 100)
+          : null,
+    };
+  },
 });
 
 app.use('/api', homeRoutes);

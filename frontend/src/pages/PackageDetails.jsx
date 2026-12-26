@@ -12,6 +12,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import {
   createServerBookingDraft,
+  fetchPackageAiDetails,
   fetchPackageById,
   persistPackageCustomization,
   requestPackageQuote,
@@ -23,7 +24,7 @@ import {
   loadPackageCustomization,
   savePackageCustomization,
 } from '../utils/packageDetails/customizationStorage';
-import { formatCalendarDate } from '../utils/packageDetails/itineraryGenerator';
+import { addDaysLocal, formatCalendarDate } from '../utils/packageDetails/itineraryGenerator';
 import PackageGallery from './components/packageDetails/PackageGallery';
 import PackageOverview from './components/packageDetails/PackageOverview';
 import ItineraryTab from './components/packageDetails/ItineraryTab';
@@ -67,6 +68,7 @@ const PackageDetails = () => {
   const pendingBookAfterLoginRef = useRef(false);
 
   const [dbPackage, setDbPackage] = useState(null);
+  const [aiDetails, setAiDetails] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [reloadTick, setReloadTick] = useState(0);
@@ -140,10 +142,77 @@ const PackageDetails = () => {
     };
   }, [packageId, reloadTick]);
 
+  useEffect(() => {
+    if (!packageId) return undefined;
+    const controller = new AbortController();
+    fetchPackageAiDetails(packageId, { signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted && data && !data.error) {
+          setAiDetails(data);
+        }
+      })
+      .catch(() => {
+        // 404/503/fallback preserves existing verified or preview UI cleanly
+      });
+    return () => controller.abort();
+  }, [packageId]);
+
   const resolved = useMemo(
     () => resolveFullPackageDetails(packageId, { dbPackage, travelDate }),
     [packageId, dbPackage, travelDate]
   );
+
+  // Merge Phase 2 Gemini AI details when available, preferring verified content over generated text
+  const mergedResolved = useMemo(() => {
+    if (!resolved) return null;
+    if (!aiDetails) return resolved;
+
+    const nextOverview = { ...resolved.overview };
+    if (aiDetails.overview && !resolved.packageData.description) {
+      nextOverview.aboutParagraphs = [aiDetails.overview, ...resolved.overview.aboutParagraphs.slice(1)];
+    }
+    if (Array.isArray(aiDetails.highlights) && aiDetails.highlights.length > 0 && resolved.overview.highlights.length === 0) {
+      nextOverview.highlights = aiDetails.highlights.map((h, i) => ({ key: `ai-${i}`, label: h }));
+    }
+
+    const hasVerifiedItinerary = Array.isArray(dbPackage?.itinerary) && dbPackage.itinerary.length > 0;
+    const nextItineraryDays =
+      !hasVerifiedItinerary &&
+      Array.isArray(aiDetails.itinerary) &&
+      aiDetails.itinerary.length === resolved.itineraryDays.length
+        ? resolved.itineraryDays.map((baseDay, idx) => {
+            const aiDay = aiDetails.itinerary[idx];
+            return {
+              ...baseDay,
+              calendarDate: addDaysLocal(travelDate, idx),
+              title: aiDay?.title ? `${aiDay.title} (Suggested plan)` : baseDay.title,
+              morning: aiDay?.morning || baseDay.morning,
+              afternoon: aiDay?.afternoon || baseDay.afternoon,
+              evening: aiDay?.evening || baseDay.evening,
+            };
+          })
+        : resolved.itineraryDays;
+
+    const nextFaqs =
+      Array.isArray(aiDetails.faq) && aiDetails.faq.length >= 3
+        ? [
+            ...aiDetails.faq.map((f, idx) => ({
+              id: `ai-faq-${idx}`,
+              category: 'Meals & Sightseeing',
+              question: f.question,
+              answer: f.answer,
+            })),
+            ...resolved.faqs,
+          ]
+        : resolved.faqs;
+
+    return {
+      ...resolved,
+      overview: nextOverview,
+      itineraryDays: nextItineraryDays,
+      faqs: nextFaqs,
+    };
+  }, [resolved, aiDetails, dbPackage, travelDate]);
 
   const allSelectedActivities = useMemo(
     () => Object.values(selectedActivitiesByDay).flat(),
@@ -491,7 +560,7 @@ const PackageDetails = () => {
   }
 
   const { packageData, gallery, overview, hotelStays, itineraryDays, optionalActivities, policies, faqs } =
-    resolved;
+    mergedResolved || resolved;
 
   return (
     <div className="voy-pd-page">
