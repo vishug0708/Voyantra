@@ -28,6 +28,7 @@ import { SINGAPORE_IMAGE_BY_SLUG, SINGAPORE_REFERENCE_PACKAGES } from '../data/s
 import { QATAR_IMAGE_BY_SLUG, QATAR_REFERENCE_PACKAGES } from '../data/qatarTripsFixture';
 import { THAILAND_IMAGE_BY_SLUG, THAILAND_REFERENCE_PACKAGES } from '../data/thailandTripsFixture';
 import { BALI_IMAGE_BY_SLUG, BALI_REFERENCE_PACKAGES } from '../data/baliTripsFixture';
+import { VIETNAM_IMAGE_BY_SLUG, VIETNAM_REFERENCE_PACKAGES } from '../data/vietnamTripsFixture';
 import { cardImage } from '../voyantraCardImages.js';
 import { assetUrl, HERO_IMAGES } from '../data/catalogData';
 import Loader from './components/common/Loader';
@@ -243,6 +244,30 @@ const DESTINATION_FILTER_CONFIG = {
     themes: ['Honeymoon', 'Couple Special', 'Luxury Escape', 'Family & Kids'],
     showCustomerRating: false,
   },
+  vietnam: {
+    minPrice: 30000,
+    maxPrice: 200000,
+    step: 1000,
+    durations: ['1–2 Nights', '3–4 Nights', '5–6 Nights', '7+ Nights'],
+    starRatings: ['3 Star', '4 Star', '5 Star', 'Luxury Resort', 'Ultra Luxury'],
+    stayTransfers: [
+      'Flights Included',
+      'Luxury Hotel',
+      'Airport Transfers',
+      'Private Cab',
+      'Overnight Cruise',
+    ],
+    attractions: [
+      'Ha Long Bay Cruise',
+      'Golden Bridge Ba Na Hills',
+      'Hoi An Ancient Town',
+      'Cu Chi Tunnels',
+      'Mekong Delta',
+      'Ninh Binh',
+    ],
+    themes: ['Family & Kids', 'Luxury Escape', 'Honeymoon', 'Adventure', 'Cultural & Heritage'],
+    showCustomerRating: false,
+  },
   default: {
     minPrice: 10000,
     maxPrice: 80000,
@@ -282,6 +307,7 @@ const resolveDestinationHeroImage = (destination) => {
   if (isQatarDestination(key)) return assetUrl('images/qatar/qatar-01.webp');
   if (key === 'thailand') return assetUrl('images/thailand/thailand-02.webp');
   if (isBaliDestination(key)) return assetUrl('images/bali/bali-01.webp');
+  if (key === 'vietnam') return assetUrl('images/vietnam/vietnam-01.webp');
   return cardImage(destination, HERO_IMAGES.destinations);
 };
 
@@ -294,6 +320,7 @@ const getConfigForDestination = (destination) => {
   if (key === 'thailand') return DESTINATION_FILTER_CONFIG.thailand;
   if (isQatarDestination(key)) return DESTINATION_FILTER_CONFIG.qatar;
   if (isBaliDestination(key)) return DESTINATION_FILTER_CONFIG.bali;
+  if (key === 'vietnam') return DESTINATION_FILTER_CONFIG.vietnam;
   return DESTINATION_FILTER_CONFIG.default;
 };
 
@@ -339,6 +366,11 @@ const getResultsSubtitle = (destination, style, currentPage = 1) => {
   if (isBaliDestination(destKey)) {
     return 'Discover temples, pristine beaches, private pool villas & romantic getaways in Bali';
   }
+  if (destKey === 'vietnam') {
+    return currentPage >= 2
+      ? 'Showing more curated packages across Sapa Valley, Phong Nha Caves, Hue, Mui Ne & Mekong Delta'
+      : 'Showing curated packages across Hanoi, Ha Long Bay, Da Nang, Hoi An & Ho Chi Minh City';
+  }
   if (destKey === 'thailand') {
     return currentPage >= 2
       ? 'Showing more curated packages across Hua Hin, Koh Tao, Ayutthaya, Pai & luxury retreats'
@@ -366,6 +398,7 @@ const mapApiPackage = (pkg, index) => {
   const joined = inclusions.join(' ').toLowerCase();
 
   const fallbackImg =
+    VIETNAM_IMAGE_BY_SLUG[slug] ||
     BALI_IMAGE_BY_SLUG[slug] ||
     THAILAND_IMAGE_BY_SLUG[slug] ||
     QATAR_IMAGE_BY_SLUG[slug] ||
@@ -792,6 +825,11 @@ const TripResults = () => {
             setUsingSampleFixture(true);
             return;
           }
+          if (destKey === 'vietnam') {
+            setPackages(VIETNAM_REFERENCE_PACKAGES);
+            setUsingSampleFixture(true);
+            return;
+          }
           if (destKey === 'goa') {
             setPackages(GOA_REFERENCE_PACKAGES);
             setUsingSampleFixture(true);
@@ -827,6 +865,9 @@ const TripResults = () => {
           setUsingSampleFixture(true);
         } else if (isBaliDestination(destKey)) {
           setPackages(BALI_REFERENCE_PACKAGES);
+          setUsingSampleFixture(true);
+        } else if (destKey === 'vietnam') {
+          setPackages(VIETNAM_REFERENCE_PACKAGES);
           setUsingSampleFixture(true);
         } else if (destKey === 'goa') {
           setPackages(GOA_REFERENCE_PACKAGES);
@@ -1043,6 +1084,7 @@ const TripResults = () => {
   const isThailand = destLower === 'thailand';
   const isQatar = isQatarDestination(destLower);
   const isBali = isBaliDestination(destLower);
+  const isVietnam = destLower === 'vietnam';
   const displayDestination = isQatar ? 'Qatar' : isBali ? 'Bali' : destination;
   const locationLabel = isDubai
     ? 'Dubai, UAE'
@@ -1058,9 +1100,11 @@ const TripResults = () => {
               ? 'Doha, Qatar'
               : isBali
                 ? 'Bali, Indonesia'
-                : destLower === 'goa'
-                  ? 'Goa, India'
-                  : destination;
+                : isVietnam
+                  ? 'Vietnam'
+                  : destLower === 'goa'
+                    ? 'Goa, India'
+                    : destination;
   const isInternational =
     isDubai ||
     isAbuDhabi ||
@@ -1069,6 +1113,7 @@ const TripResults = () => {
     isThailand ||
     isQatar ||
     isBali ||
+    isVietnam ||
     packages.some((p) => p.region === 'international');
 
   const totalTravellers = adults + children + infants;

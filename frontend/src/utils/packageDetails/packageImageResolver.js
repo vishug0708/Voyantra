@@ -51,6 +51,12 @@ const DESTINATION_GALLERIES = {
     assetUrl('images/thailand/thailand-03.webp'),
     assetUrl('images/thailand/thailand-04.webp'),
   ],
+  vietnam: [
+    assetUrl('images/vietnam/vietnam-01.webp'),
+    assetUrl('images/vietnam/vietnam-02.webp'),
+    assetUrl('images/vietnam/vietnam-03.webp'),
+    assetUrl('images/vietnam/vietnam-04.webp'),
+  ],
   phuket: [
     assetUrl('images/voyantra/destinations/phuket.webp'),
     assetUrl('images/thailand/thailand-02.webp'),

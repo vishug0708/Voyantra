@@ -109,6 +109,7 @@ const EXTRA_DESTINATION_SUGGESTIONS = [
   { id: 'sug-fujairah', name: 'Fujairah', country: 'UAE' },
   { id: 'sug-goa', name: 'Goa', country: 'India' },
   { id: 'sug-bali', name: 'Bali', country: 'Indonesia' },
+  { id: 'sug-vietnam', name: 'Vietnam', country: 'Vietnam' },
 ];
 
 const toIsoDate = (date) => {
