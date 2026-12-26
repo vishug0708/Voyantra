@@ -8,25 +8,28 @@ const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET || '';
 let razorpayInstance = null;
 
 export const getRazorpayClient = () => {
-  if (!keyId || !keySecret) {
+  const activeKeyId = process.env.RAZORPAY_KEY_ID || keyId;
+  const activeKeySecret = process.env.RAZORPAY_KEY_SECRET || keySecret;
+  if (!activeKeyId || !activeKeySecret) {
     throw new Error('Razorpay credentials are not configured.');
   }
   if (!razorpayInstance) {
     razorpayInstance = new Razorpay({
-      key_id: keyId,
-      key_secret: keySecret,
+      key_id: activeKeyId,
+      key_secret: activeKeySecret,
     });
   }
   return razorpayInstance;
 };
 
 export const verifyPaymentSignature = ({ orderId, paymentId, signature }) => {
-  if (!keySecret || !orderId || !paymentId || !signature) {
+  const activeKeySecret = process.env.RAZORPAY_KEY_SECRET || keySecret;
+  if (!activeKeySecret || !orderId || !paymentId || !signature) {
     return false;
   }
   const body = `${orderId}|${paymentId}`;
   const expected = crypto
-    .createHmac('sha256', keySecret)
+    .createHmac('sha256', activeKeySecret)
     .update(body)
     .digest('hex');
 
@@ -39,12 +42,13 @@ export const verifyPaymentSignature = ({ orderId, paymentId, signature }) => {
 };
 
 export const verifyWebhookSignature = (rawBody, signature) => {
-  if (!webhookSecret || !rawBody || !signature) {
+  const activeWebhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET || webhookSecret;
+  if (!activeWebhookSecret || !rawBody || !signature) {
     return false;
   }
   const payload = Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(String(rawBody), 'utf8');
   const expected = crypto
-    .createHmac('sha256', webhookSecret)
+    .createHmac('sha256', activeWebhookSecret)
     .update(payload)
     .digest('hex');
 

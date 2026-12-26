@@ -1,11 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import {
   calculateServerPackageQuote,
   createBookingDraft,
 } from '../services/packageCustomizationService.js';
+import * as bookingService from '../services/bookingService.js';
 import * as homeService from '../services/homeService.js';
-import { Destination, Package } from '../config/database.js';
+import {
+  Booking,
+  BookingQuote,
+  Destination,
+  Package,
+  Payment,
+  User,
+} from '../config/database.js';
 
 test('Server quote calculates base, multi-hotel room upgrades, vehicle capacity, deduplicated activities, and 5% GST', () => {
   const quote = calculateServerPackageQuote({
@@ -133,4 +142,317 @@ test('homeService exports searchPackages and getDestinationSuggestions and retur
   assert.equal(results[0].title, 'Goa Coastal Escape');
   assert.equal(results[0].destination_name, 'Goa');
   assert.equal(results[0].base_price, 11999);
+});
+
+test('Phase 3: calculateAgeOnDate and domestic/international document requirements', () => {
+  assert.equal(bookingService.calculateAgeOnDate('2009-11-15', '2027-11-15'), 18);
+  assert.equal(bookingService.calculateAgeOnDate('2009-11-16', '2027-11-15'), 17);
+  assert.equal(bookingService.calculateAgeOnDate('2023-01-01', '2027-11-15'), 4);
+
+  const domAdult = bookingService.getDocumentRequirementsForTraveller({
+    region: 'india',
+    ageOnDeparture: 28,
+  });
+  assert.ok(domAdult.allowedTypes.includes('masked_aadhaar'));
+  assert.equal(domAdult.requiresPassportFields, false);
+
+  const domMinor = bookingService.getDocumentRequirementsForTraveller({
+    region: 'india',
+    ageOnDeparture: 12,
+  });
+  assert.ok(domMinor.allowedTypes.includes('masked_aadhaar'));
+  assert.equal(domMinor.requiresGuardianConsent, true);
+
+  const domInfant = bookingService.getDocumentRequirementsForTraveller({
+    region: 'india',
+    ageOnDeparture: 3,
+  });
+  assert.deepEqual(domInfant.allowedTypes, ['birth_certificate', 'assisted_alternate']);
+
+  const intl = bookingService.getDocumentRequirementsForTraveller({
+    region: 'international',
+    ageOnDeparture: 30,
+  });
+  assert.deepEqual(intl.allowedTypes, ['passport']);
+  assert.equal(intl.requiresPassportFields, true);
+});
+
+test('Phase 3: uploadCheckoutDocument rejects spoofed executable magic bytes and >5MB files', async () => {
+  const origFindDraft = BookingQuote.findOne;
+  BookingQuote.findOne = async () => ({
+    draftId: 'DRAFT-1',
+    userId: 'u-1',
+    region: 'india',
+    endDate: '2027-11-18',
+    travellers: [{ age: 28, fullName: 'Aarav Sharma' }],
+    documents: [],
+  });
+
+  try {
+    await assert.rejects(
+      () =>
+        bookingService.uploadCheckoutDocument({
+          userId: 'u-1',
+          draftId: 'DRAFT-1',
+          travellerIndex: 0,
+          docType: 'masked_aadhaar',
+          side: 'front',
+          file: {
+            originalname: 'fake.jpg',
+            mimetype: 'image/jpeg',
+            size: 128,
+            buffer: Buffer.from('MZ\x90\x00<script>alert(1)</script>'),
+          },
+          metadata: { maskedLast4: '1234' },
+        }),
+      (err) => err.statusCode === 400
+    );
+
+    await assert.rejects(
+      () =>
+        bookingService.uploadCheckoutDocument({
+          userId: 'u-1',
+          draftId: 'DRAFT-1',
+          travellerIndex: 0,
+          docType: 'masked_aadhaar',
+          side: 'front',
+          file: {
+            originalname: 'huge.png',
+            mimetype: 'image/png',
+            size: 6 * 1024 * 1024,
+            buffer: Buffer.alloc(6 * 1024 * 1024, 0x89),
+          },
+          metadata: { maskedLast4: '1234' },
+        }),
+      (err) => err.statusCode === 400
+    );
+  } finally {
+    BookingQuote.findOne = origFindDraft;
+  }
+});
+
+test('Phase 3: verifyRazorpayPaymentAndConfirm verifies 100% full-payment HMAC signature and is idempotent', async () => {
+  const prevSecret = process.env.RAZORPAY_KEY_SECRET;
+  process.env.RAZORPAY_KEY_SECRET = 'test_rzp_secret_123';
+
+  const origFindDraft = BookingQuote.findOne;
+  const origFindPayment = Payment.findOne;
+  const origFindBookingById = Booking.findById;
+  const origCreateBooking = Booking.create;
+  const origCreatePayment = Payment.create;
+  const origFindUser = User.findById;
+
+  const draftDoc = {
+    _id: 'dq-1',
+    draftId: 'VOY-DRAFT-1',
+    userId: 'u-1',
+    packageKey: 'goa-coastal-escape',
+    packageTitle: 'Goa Coastal Escape',
+    destination: 'Goa',
+    country: 'India',
+    travelDate: '2027-11-15',
+    durationDays: 3,
+    durationNights: 2,
+    razorpayOrderId: 'order_full_100',
+    status: 'payment_pending',
+    travellers: [
+      {
+        travellerIndex: 0,
+        fullName: 'Aarav Sharma',
+        dateOfBirth: '1994-05-10',
+        gender: 'Male',
+        nationality: 'Indian',
+        email: 'aarav@example.com',
+        phone: '9876543210',
+      },
+    ],
+    documents: [
+      {
+        travellerIndex: 0,
+        docType: 'masked_aadhaar',
+        sides: { front: { status: 'UPLOADED', publicId: 'voyantra/docs/1' } },
+      },
+    ],
+    quote: {
+      adults: 1,
+      children: 0,
+      finalTotal: 12599,
+      taxesAmount: 600,
+      subtotalBeforeDiscount: 11999,
+    },
+    save: async function () {
+      return this;
+    },
+  };
+
+  let createdBooking = null;
+  let capturedPayment = null;
+  BookingQuote.findOne = async () => draftDoc;
+  Payment.findOne = () => ({ lean: async () => capturedPayment });
+  Booking.findById = () => ({ lean: async () => createdBooking });
+  Booking.create = async (payload) => {
+    createdBooking = { _id: 'bk-1', ...payload, save: async () => createdBooking };
+    return createdBooking;
+  };
+  Payment.create = async (payload) => {
+    capturedPayment = { _id: 'pay-1', ...payload };
+    return capturedPayment;
+  };
+  User.findById = () => ({ lean: async () => ({ _id: 'u-1', email: 'aarav@example.com', full_name: 'Aarav Sharma' }) });
+
+  try {
+    await assert.rejects(
+      () =>
+        bookingService.verifyRazorpayPaymentAndConfirm({
+          userId: 'u-1',
+          draftId: 'VOY-DRAFT-1',
+          razorpayOrderId: 'order_full_100',
+          razorpayPaymentId: 'pay_test_999',
+          razorpaySignature: 'tampered_sig',
+        }),
+      (err) => err.statusCode === 400
+    );
+
+    const validSig = crypto
+      .createHmac('sha256', 'test_rzp_secret_123')
+      .update('order_full_100|pay_test_999')
+      .digest('hex');
+
+    const first = await bookingService.verifyRazorpayPaymentAndConfirm({
+      userId: 'u-1',
+      draftId: 'VOY-DRAFT-1',
+      razorpayOrderId: 'order_full_100',
+      razorpayPaymentId: 'pay_test_999',
+      razorpaySignature: validSig,
+    });
+    assert.equal(first.status, 'CONFIRMED');
+    assert.ok(first.bookingCode);
+
+    const second = await bookingService.verifyRazorpayPaymentAndConfirm({
+      userId: 'u-1',
+      draftId: 'VOY-DRAFT-1',
+      razorpayOrderId: 'order_full_100',
+      razorpayPaymentId: 'pay_test_999',
+      razorpaySignature: validSig,
+    });
+    assert.equal(second.bookingCode, first.bookingCode);
+  } finally {
+    BookingQuote.findOne = origFindDraft;
+    Payment.findOne = origFindPayment;
+    Booking.findById = origFindBookingById;
+    Booking.create = origCreateBooking;
+    Payment.create = origCreatePayment;
+    User.findById = origFindUser;
+    if (prevSecret === undefined) delete process.env.RAZORPAY_KEY_SECRET;
+    else process.env.RAZORPAY_KEY_SECRET = prevSecret;
+  }
+});
+
+test('Phase 3: generateBookingVoucherPdf builds valid receipt and itinerary PDFs without PII docs', async () => {
+  const origFindOne = Booking.findOne;
+  Booking.findOne = () => ({
+    lean: async () => ({
+      _id: 'bk-pdf-1',
+      userId: 'u-1',
+      bookingCode: 'VOY-PDF-101',
+      packageTitleSnapshot: 'Goa Coastal Escape',
+      destinationSnapshot: 'Goa',
+      startDate: new Date('2027-11-15'),
+      endDate: new Date('2027-11-17'),
+      durationDays: 3,
+      durationNights: 2,
+      adultsCount: 2,
+      childrenCount: 0,
+      totalAmount: 25198,
+      currency: 'INR',
+      status: 'CONFIRMED',
+      paymentStatus: 'PAID',
+      travellers: [{ fullName: 'Aarav Sharma', gender: 'Male', nationality: 'Indian' }],
+      documents: [{ docNumber: 'SENSITIVE-AADHAAR-9999' }],
+      customization: { selectedVehicleId: 'ac-sedan' },
+    }),
+  });
+
+  try {
+    const receiptRes = await bookingService.generateBookingVoucherPdf({
+      userId: 'u-1',
+      bookingIdOrCode: 'VOY-PDF-101',
+      type: 'receipt',
+    });
+    assert.ok(Buffer.isBuffer(receiptRes.buffer));
+    assert.equal(receiptRes.buffer.subarray(0, 5).toString('utf8'), '%PDF-');
+
+    const itineraryRes = await bookingService.generateBookingVoucherPdf({
+      userId: 'u-1',
+      bookingIdOrCode: 'VOY-PDF-101',
+      type: 'itinerary',
+    });
+    assert.ok(Buffer.isBuffer(itineraryRes.buffer));
+    assert.equal(itineraryRes.buffer.subarray(0, 5).toString('utf8'), '%PDF-');
+  } finally {
+    Booking.findOne = origFindOne;
+  }
+});
+
+test('Phase 3: adminAssignGuide schedules 2-day email and rejects overlapping guide date conflicts', async () => {
+  const origFindOne = Booking.findOne;
+
+  const futureStart = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
+  const futureEnd = new Date(futureStart.getTime() + 3 * 24 * 60 * 60 * 1000);
+
+  const bookingDoc = {
+    _id: 'bk-g1',
+    userId: 'u-1',
+    bookingCode: 'VOY-G-101',
+    packageTitleSnapshot: 'Goa Coastal Escape',
+    destinationSnapshot: 'Goa',
+    startDate: futureStart,
+    endDate: futureEnd,
+    status: 'CONFIRMED',
+    travellers: [{ email: 'traveller@example.com', fullName: 'Aarav Sharma' }],
+    guideAssignment: {},
+    save: async function () {
+      return this;
+    },
+  };
+
+  let conflictDoc = null;
+  Booking.findOne = (query) => {
+    if (query && query['guideAssignment.guideName']) {
+      return { lean: async () => conflictDoc };
+    }
+    return bookingDoc;
+  };
+
+  try {
+    const assigned = await bookingService.adminAssignGuide({
+      adminUserId: 'admin-1',
+      bookingIdOrCode: 'VOY-G-101',
+      guideName: 'Rohan Naik',
+      guidePhone: '9822012345',
+      pickupLocation: 'Goa Airport (GOI)',
+      pickupTime: '10:00 AM',
+      vehicleInfo: 'Innova Crysta',
+    });
+    assert.equal(assigned.sentImmediately, false);
+    assert.equal(assigned.guideStatus, 'NOTIFICATION_SCHEDULED');
+    assert.equal(bookingDoc.guideAssignment.guideName, 'Rohan Naik');
+    assert.ok(assigned.scheduledNotifyAt);
+
+    conflictDoc = { bookingCode: 'VOY-OTHER-202' };
+
+    await assert.rejects(
+      () =>
+        bookingService.adminAssignGuide({
+          adminUserId: 'admin-1',
+          bookingIdOrCode: 'VOY-G-101',
+          guideName: 'Rohan Naik',
+          guidePhone: '9822012345',
+          pickupLocation: 'Goa Airport (GOI)',
+        }),
+      (err) => err.statusCode === 409
+    );
+  } finally {
+    Booking.findOne = origFindOne;
+  }
 });

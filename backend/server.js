@@ -17,6 +17,7 @@ import wishlistRoutes from './routes/wishlistRoutes.js';
 import catalogRoutes from './routes/catalogRoutes.js';
 import packageRoutes from './routes/packageRoutes.js';
 import { fetchDatabasePackageByIdOrSlug } from './services/packageCustomizationService.js';
+import { processDueGuideNotifications } from './services/bookingService.js';
 import { notFoundHandler, errorHandler } from './middleware/errorMiddleware.js';
 
 dotenv.config();
@@ -224,8 +225,20 @@ const startServer = async () => {
     console.log('Server running on port ' + PORT);
   });
 
+  let guideWorkerInterval = null;
+  if (process.env.NODE_ENV !== 'test') {
+    const runGuideWorker = () => {
+      processDueGuideNotifications().catch((err) => {
+        console.error('[GuideWorker] Error processing due guide notifications:', err.message);
+      });
+    };
+    setTimeout(runGuideWorker, 15000);
+    guideWorkerInterval = setInterval(runGuideWorker, 15 * 60 * 1000);
+  }
+
   const shutdown = async (signal) => {
     console.log(`[Server] Received ${signal}. Shutting down gracefully...`);
+    if (guideWorkerInterval) clearInterval(guideWorkerInterval);
     server.close(async () => {
       try {
         await closeDatabasePool();

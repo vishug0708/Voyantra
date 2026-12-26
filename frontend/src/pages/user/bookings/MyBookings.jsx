@@ -42,8 +42,28 @@ const STATUS_META = {
     className: 'badge-cancelled',
     Icon: XCircle,
   },
+  cancellation_requested: {
+    label: 'Cancellation Requested',
+    className: 'badge-pending',
+    Icon: AlertCircle,
+  },
   pending_payment: {
     label: 'Pending payment',
+    className: 'badge-pending',
+    Icon: AlertCircle,
+  },
+  payment_pending: {
+    label: 'Payment Pending',
+    className: 'badge-pending',
+    Icon: AlertCircle,
+  },
+  payment_failed: {
+    label: 'Payment Failed',
+    className: 'badge-cancelled',
+    Icon: XCircle,
+  },
+  draft: {
+    label: 'Incomplete Draft',
     className: 'badge-pending',
     Icon: AlertCircle,
   },
@@ -140,22 +160,22 @@ const MyBookings = () => {
     };
   }, [fetchBookings]);
 
-  const handleDownloadVoucher = async (booking) => {
+  const handleDownloadVoucher = async (booking, type = 'receipt') => {
     try {
-      const res = await api.get(`/bookings/${booking.bookingCode}/voucher`, {
+      const res = await api.get(`/bookings/${booking.bookingCode}/voucher?type=${type}`, {
         responseType: 'blob',
       });
       const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', `VOYANTRA-${booking.bookingCode}.pdf`);
+      link.setAttribute('download', `VOYANTRA-${booking.bookingCode}-${type}.pdf`);
       document.body.appendChild(link);
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-      toast.success('Voucher downloaded.');
+      toast.success(type === 'itinerary' ? 'Itinerary PDF downloaded.' : 'Receipt PDF downloaded.');
     } catch (err) {
-      toast.error(err.message || 'Unable to download voucher.');
+      toast.error(err.message || 'Unable to download PDF.');
     }
   };
 
@@ -331,7 +351,8 @@ const MyBookings = () => {
         ) : (
           <div className="bookings-list">
             {bookings.map((booking) => {
-              const meta = STATUS_META[booking.status] || STATUS_META.confirmed;
+              const normalizedStatus = String(booking.status || '').toLowerCase();
+              const meta = STATUS_META[normalizedStatus] || STATUS_META.confirmed;
               const StatusIcon = meta.Icon;
 
               return (
@@ -366,6 +387,13 @@ const MyBookings = () => {
 
                     <p className="booking-id-line">
                       Booking ID: <strong>{booking.bookingCode}</strong>
+                      {['confirmed', 'ongoing'].includes(normalizedStatus) && (
+                        <span style={{ marginLeft: 10, fontSize: '0.8rem', color: '#00484b' }}>
+                          {booking.guideAssignment?.assigned && booking.guideAssignment?.notifiedAt
+                            ? `· Guide: ${booking.guideAssignment.guideName}`
+                            : '· Local guide details emailed 2 days before departure'}
+                        </span>
+                      )}
                     </p>
                   </div>
 
@@ -382,7 +410,7 @@ const MyBookings = () => {
                     </div>
 
                     <div className="booking-actions-row">
-                      {['confirmed', 'ongoing'].includes(booking.status) && (
+                      {['confirmed', 'ongoing'].includes(normalizedStatus) && (
                         <>
                           <Link
                             to={`/my-bookings/${booking.bookingCode}`}
@@ -394,10 +422,18 @@ const MyBookings = () => {
                           <button
                             type="button"
                             className="btn-outline-teal booking-action-btn"
-                            onClick={() => handleDownloadVoucher(booking)}
+                            onClick={() => handleDownloadVoucher(booking, 'receipt')}
                           >
                             <Download size={15} />
-                            <span>Download voucher</span>
+                            <span>Receipt PDF</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-outline-teal booking-action-btn"
+                            onClick={() => handleDownloadVoucher(booking, 'itinerary')}
+                          >
+                            <Download size={15} />
+                            <span>Itinerary PDF</span>
                           </button>
                           <button
                             type="button"
@@ -409,15 +445,29 @@ const MyBookings = () => {
                         </>
                       )}
 
-                      {booking.status === 'pending_payment' && (
+                      {['pending_payment', 'payment_pending', 'payment_failed', 'draft'].includes(
+                        normalizedStatus
+                      ) && (
                         <>
-                          <Link
-                            to={`/my-bookings/${booking.bookingCode}`}
-                            className="btn-teal booking-action-btn"
-                          >
-                            <span>View booking</span>
-                            <ArrowRight size={15} />
-                          </Link>
+                          {booking.draftId ? (
+                            <Link
+                              to={`/booking/traveller-details?draftId=${encodeURIComponent(
+                                booking.draftId
+                              )}`}
+                              className="btn-teal booking-action-btn"
+                            >
+                              <span>Resume booking</span>
+                              <ArrowRight size={15} />
+                            </Link>
+                          ) : (
+                            <Link
+                              to={`/my-bookings/${booking.bookingCode}`}
+                              className="btn-teal booking-action-btn"
+                            >
+                              <span>View booking</span>
+                              <ArrowRight size={15} />
+                            </Link>
+                          )}
                           <button
                             type="button"
                             className="booking-text-danger-btn"
@@ -428,7 +478,7 @@ const MyBookings = () => {
                         </>
                       )}
 
-                      {booking.status === 'completed' && (
+                      {normalizedStatus === 'completed' && (
                         <>
                           <button
                             type="button"
@@ -459,7 +509,7 @@ const MyBookings = () => {
                         </>
                       )}
 
-                      {['cancelled', 'refunded'].includes(booking.status) && (
+                      {['cancelled', 'refunded'].includes(normalizedStatus) && (
                         <>
                           <button
                             type="button"

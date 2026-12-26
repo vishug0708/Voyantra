@@ -475,6 +475,14 @@ const PackageDetails = () => {
         packageId,
         packageTitle: packageData.title,
         destination: packageData.destination,
+        country: packageData.country || '',
+        region: packageData.region || '',
+        packageImage:
+          (Array.isArray(packageData.gallery) && packageData.gallery[0]?.url) ||
+          (Array.isArray(packageData.gallery) && packageData.gallery[0]) ||
+          packageData.heroImage ||
+          packageData.image ||
+          '',
         travelDate,
         durationDays: packageData.durationDays,
         durationNights: packageData.actualNights,

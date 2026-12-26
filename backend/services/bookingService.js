@@ -1,42 +1,256 @@
+import crypto from 'crypto';
+import axios from 'axios';
+import PDFDocument from 'pdfkit';
 import mongoose, {
   Booking,
+  BookingQuote,
+  LocalGuide,
+  Offer,
+  Package,
   Payment,
   Refund,
   Review,
+  User,
 } from '../config/database.js';
 import { AppError } from '../middleware/errorMiddleware.js';
+import {
+  getRazorpayClient,
+  verifyPaymentSignature,
+  verifyWebhookSignature,
+} from '../config/razorpay.js';
+import {
+  COUPON_CATALOG,
+  calculateServerPackageQuote,
+} from './packageCustomizationService.js';
+import * as emailService from './emailService.js';
 
-const formatBookingSummary = (doc) => ({
-  id: doc.legacyId || String(doc._id),
-  bookingCode: doc.bookingCode,
-  packageId: doc.legacyPackageId || doc.packageKey || String(doc.packageId || ''),
-  packageTitle: doc.packageTitleSnapshot,
-  packageSlug: doc.packageSlugSnapshot,
-  packageImage: doc.packageImageSnapshot,
-  destination: doc.destinationSnapshot,
-  agencyName: doc.agencyNameSnapshot,
-  startDate: doc.startDate,
-  endDate: doc.endDate,
-  durationDays: doc.durationDays,
-  durationNights: doc.durationNights,
-  adultsCount: doc.adultsCount,
-  childrenCount: doc.childrenCount,
-  infantsCount: doc.infantsCount,
-  baseAmount: Number(doc.baseAmount),
-  taxesAmount: Number(doc.taxesAmount),
-  discountAmount: Number(doc.discountAmount),
-  totalAmount: Number(doc.totalAmount),
-  currency: doc.currency || 'INR',
-  status: doc.status,
-  paymentStatus: doc.paymentStatus,
-  cancellationReason: doc.cancellationReason,
-  cancelledAt: doc.cancelledAt,
-  createdAt: doc.createdAt,
-});
+const formatINR = (amt) => `₹${Math.round(Number(amt) || 0).toLocaleString('en-IN')}`;
 
-const findOwnedBooking = async (userId, bookingIdOrCode) => {
+const normalizeBookingStatus = (status) => {
+  const map = {
+    pending_payment: 'PAYMENT_PENDING',
+    confirmed: 'CONFIRMED',
+    ongoing: 'ONGOING',
+    completed: 'COMPLETED',
+    cancelled: 'CANCELLED',
+    refunded: 'CANCELLED',
+  };
+  return map[status] || status || 'PAYMENT_PENDING';
+};
+
+const normalizePaymentStatus = (status) => {
+  const map = {
+    pending: 'PENDING',
+    paid: 'PAID',
+    failed: 'FAILED',
+    refund_initiated: 'PROCESSING',
+    refunded: 'REFUNDED',
+  };
+  return map[status] || status || 'PENDING';
+};
+
+export const calculateAgeOnDate = (dobStr, targetDateStr) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dobStr || ''))) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(targetDateStr || ''))) return null;
+  const [by, bm, bd] = dobStr.split('-').map(Number);
+  const [ty, tm, td] = targetDateStr.split('-').map(Number);
+  const dob = new Date(by, bm - 1, bd);
+  const target = new Date(ty, tm - 1, td);
+  if (Number.isNaN(dob.getTime()) || dob > target || dob > new Date()) return null;
+
+  let age = ty - by;
+  if (tm < bm || (tm === bm && td < bd)) {
+    age -= 1;
+  }
+  return age;
+};
+
+export const getDocumentRequirementsForTraveller = ({ ageOnDeparture, region = 'india' }) => {
+  if (region === 'international') {
+    return {
+      allowedTypes: ['passport'],
+      requiresPassportFields: true,
+      requiresFrontAndBack: false,
+      requiresGuardianConsent: ageOnDeparture < 18,
+      ruleLabel: 'International trip: Valid passport required (plus visa if applicable)',
+    };
+  }
+  if (ageOnDeparture >= 18) {
+    return {
+      allowedTypes: ['masked_aadhaar', 'voter_id'],
+      requiresPassportFields: false,
+      requiresFrontAndBack: true,
+      requiresGuardianConsent: false,
+      ruleLabel: 'Domestic India (18+): Masked Aadhaar Card or Voter ID Card',
+    };
+  }
+  if (ageOnDeparture >= 5) {
+    return {
+      allowedTypes: ['masked_aadhaar', 'assisted_alternate'],
+      requiresPassportFields: false,
+      requiresFrontAndBack: true,
+      requiresGuardianConsent: true,
+      ruleLabel: 'Domestic India (5–17 yrs): Masked Aadhaar Card + Guardian consent',
+    };
+  }
+  return {
+    allowedTypes: ['birth_certificate', 'assisted_alternate'],
+    requiresPassportFields: false,
+    requiresFrontAndBack: false,
+    requiresGuardianConsent: true,
+    ruleLabel: 'Domestic India (Below 5 yrs): Birth Certificate + Guardian consent',
+  };
+};
+
+const inspectFileBufferSecurity = (buffer, originalName) => {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+    throw new AppError('Uploaded file is empty or unreadable.', 400);
+  }
+  if (buffer.length > 5 * 1024 * 1024) {
+    throw new AppError('File exceeds maximum allowed size of 5 MB.', 400);
+  }
+  const ext = String(originalName || '').split('.').pop()?.toLowerCase();
+  if (!['jpg', 'jpeg', 'png', 'pdf'].includes(ext)) {
+    throw new AppError('Only JPG, JPEG, PNG, and PDF files are supported.', 400);
+  }
+
+  // Magic bytes verification
+  const isJpg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  const isPng =
+    buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
+  const isPdf = buffer.subarray(0, 4).toString('ascii') === '%PDF';
+
+  if ((ext === 'jpg' || ext === 'jpeg') && !isJpg) {
+    throw new AppError('File content does not match JPG image format.', 400);
+  }
+  if (ext === 'png' && !isPng) {
+    throw new AppError('File content does not match PNG image format.', 400);
+  }
+  if (ext === 'pdf' && !isPdf) {
+    throw new AppError('File content does not match PDF document format.', 400);
+  }
+
+  // Basic malware/script payload scan
+  const headText = buffer.subarray(0, Math.min(buffer.length, 8192)).toString('latin1');
+  if (/<script[\s>]|<\?php/i.test(headText) || (buffer[0] === 0x4d && buffer[1] === 0x5a)) {
+    throw new AppError('File rejected by security scanner.', 400);
+  }
+
+  return ext === 'pdf' ? 'application/pdf' : ext === 'png' ? 'image/png' : 'image/jpeg';
+};
+
+const uploadBufferToCloudinaryPrivate = async ({ buffer, mimeType, folder, publicId }) => {
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+  const apiKey = process.env.CLOUDINARY_API_KEY;
+  const apiSecret = process.env.CLOUDINARY_API_SECRET;
+
+  if (!cloudName || !apiKey || !apiSecret) {
+    return {
+      storageMode: 'validated_metadata_only',
+      publicId: `${folder}/${publicId}`,
+      resourceType: mimeType === 'application/pdf' ? 'raw' : 'image',
+      accessMode: 'authenticated',
+      secureRefOnly: true,
+    };
+  }
+
+  const timestamp = Math.floor(Date.now() / 1000);
+  const resourceType = mimeType === 'application/pdf' ? 'raw' : 'image';
+  const paramsToSign = `folder=${folder}&public_id=${publicId}&timestamp=${timestamp}&type=authenticated${apiSecret}`;
+  const signature = crypto.createHash('sha1').update(paramsToSign).digest('hex');
+
+  const form = new FormData();
+  form.append('file', new Blob([buffer], { type: mimeType }), `${publicId}`);
+  form.append('api_key', apiKey);
+  form.append('timestamp', String(timestamp));
+  form.append('folder', folder);
+  form.append('public_id', publicId);
+  form.append('type', 'authenticated');
+  form.append('signature', signature);
+
+  const res = await axios.post(
+    `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/${resourceType}/upload`,
+    form,
+    { timeout: 20000 }
+  );
+
+  return {
+    storageMode: 'cloudinary_authenticated',
+    publicId: res.data.public_id,
+    version: res.data.version,
+    resourceType,
+    accessMode: 'authenticated',
+    bytes: res.data.bytes,
+    format: res.data.format,
+  };
+};
+
+export const generateSignedCloudinaryDownloadUrl = ({ publicId, resourceType = 'image' }) => {
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+  const apiKey = process.env.CLOUDINARY_API_KEY;
+  const apiSecret = process.env.CLOUDINARY_API_SECRET;
+  if (!cloudName || !apiKey || !apiSecret || !publicId) return null;
+
+  const expiresAt = Math.floor(Date.now() / 1000) + 300; // 5-minute short-lived access
+  const format = publicId.includes('.') ? publicId.split('.').pop() : resourceType === 'raw' ? 'pdf' : 'jpg';
+  const toSign = `expires_at=${expiresAt}&public_id=${publicId}&type=authenticated${apiSecret}`;
+  const signature = crypto.createHash('sha1').update(toSign).digest('hex');
+
+  return `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/${resourceType}/download?public_id=${encodeURIComponent(publicId)}&type=authenticated&format=${encodeURIComponent(format)}&expires_at=${expiresAt}&api_key=${encodeURIComponent(apiKey)}&signature=${signature}`;
+};
+
+const formatBookingSummary = (doc) => {
+  const normalizedStatus = normalizeBookingStatus(doc.status);
+  const normalizedPayment = normalizePaymentStatus(doc.paymentStatus);
+  const guideReleased =
+    doc.guideAssignment?.status === 'NOTIFIED' || Boolean(doc.guideAssignment?.notifiedAt);
+
+  return {
+    id: doc.legacyId || String(doc._id),
+    bookingCode: doc.bookingCode,
+    packageId: doc.legacyPackageId || doc.packageKey || String(doc.packageId || ''),
+    packageTitle: doc.packageTitleSnapshot,
+    packageSlug: doc.packageSlugSnapshot,
+    packageImage: doc.packageImageSnapshot,
+    destination: doc.destinationSnapshot,
+    agencyName: doc.agencyNameSnapshot,
+    startDate: doc.startDate,
+    endDate: doc.endDate,
+    durationDays: doc.durationDays,
+    durationNights: doc.durationNights,
+    adultsCount: doc.adultsCount,
+    childrenCount: doc.childrenCount,
+    infantsCount: doc.infantsCount,
+    baseAmount: Number(doc.baseAmount),
+    taxesAmount: Number(doc.taxesAmount),
+    discountAmount: Number(doc.discountAmount),
+    totalAmount: Number(doc.totalAmount),
+    currency: doc.currency || 'INR',
+    status: normalizedStatus,
+    paymentStatus: normalizedPayment,
+    guideStatus: doc.guideAssignment?.status || 'UNASSIGNED',
+    guideDetailsReleased: guideReleased,
+    guideInfo: guideReleased
+      ? {
+          guideName: doc.guideAssignment.guideName,
+          guidePhone: doc.guideAssignment.guidePhone,
+          pickupLocation: doc.guideAssignment.pickupLocation,
+          pickupTime: doc.guideAssignment.pickupTime,
+          vehicleInfo: doc.guideAssignment.vehicleInfo,
+        }
+      : null,
+    cancellationReason: doc.cancellationReason,
+    cancelledAt: doc.cancelledAt,
+    createdAt: doc.createdAt,
+  };
+};
+
+const findOwnedBooking = async (userId, bookingIdOrCode, { allowAdmin = false } = {}) => {
   const raw = String(bookingIdOrCode || '').trim();
-  const query = { userId, isActive: true };
+  const query = { isActive: true };
+  if (!allowAdmin) {
+    query.userId = userId;
+  }
 
   if (mongoose.Types.ObjectId.isValid(raw)) {
     query._id = raw;
@@ -53,6 +267,603 @@ const findOwnedBooking = async (userId, bookingIdOrCode) => {
   return booking;
 };
 
+// ============================================================================
+// CHECKOUT STEPS 1 -> 4 (DRAFT, TRAVELLERS, DOCUMENTS, COUPON, PAYMENT)
+// ============================================================================
+
+export const saveCheckoutTravellers = async ({ userId, draftId, travellers }) => {
+  const draft = await BookingQuote.findOne({ draftId, userId });
+  if (!draft) {
+    throw new AppError('Booking draft not found or expired.', 404);
+  }
+  if (!Array.isArray(travellers) || travellers.length !== draft.adults + draft.children) {
+    throw new AppError(
+      `Expected ${draft.adults + draft.children} travellers (${draft.adults} adults, ${draft.children} children).`,
+      400
+    );
+  }
+
+  let adultCount = 0;
+  let childCount = 0;
+  let primaryAdultValid = false;
+  const validated = [];
+
+  for (let i = 0; i < travellers.length; i += 1) {
+    const t = travellers[i];
+    const fullName = String(t.fullName || '').trim();
+    const dob = String(t.dob || '').trim();
+    const gender = String(t.gender || '').trim();
+    const nationality = String(t.nationality || 'Indian').trim();
+    const foodPreference = String(t.foodPreference || 'No Preference').trim();
+    const mobile = String(t.mobile || '').trim();
+    const email = String(t.email || '').trim().toLowerCase();
+
+    if (fullName.length < 2) {
+      throw new AppError(`Traveller ${i + 1}: Full name as per ID is required.`, 400);
+    }
+    const age = calculateAgeOnDate(dob, draft.travelDate);
+    if (age === null) {
+      throw new AppError(`Traveller ${i + 1}: Valid date of birth is required.`, 400);
+    }
+    if (!gender) {
+      throw new AppError(`Traveller ${i + 1}: Gender is required.`, 400);
+    }
+    if (!mobile || mobile.replace(/\D/g, '').length < 8) {
+      throw new AppError(`Traveller ${i + 1}: Valid contact mobile number is required.`, 400);
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new AppError(`Traveller ${i + 1}: Valid email address is required.`, 400);
+    }
+
+    const type = t.travellerType === 'child' ? 'child' : 'adult';
+    if (type === 'adult') {
+      if (age < 12) {
+        throw new AppError(`Traveller ${i + 1}: Adult traveller must be at least 12 years old on departure.`, 400);
+      }
+      adultCount += 1;
+      if (i === 0 && age >= 18) primaryAdultValid = true;
+    } else {
+      if (age >= 18) {
+        throw new AppError(`Traveller ${i + 1}: Child traveller must be under 18 years on departure.`, 400);
+      }
+      childCount += 1;
+    }
+
+    validated.push({
+      title: String(t.title || (type === 'child' ? 'Master' : 'Mr')).trim(),
+      fullName,
+      dob,
+      age,
+      gender,
+      mobile,
+      email,
+      nationality,
+      foodPreference,
+      dietaryRequirements: String(t.dietaryRequirements || '').trim(),
+      accessibilityRequirements: String(t.accessibilityRequirements || '').trim(),
+      specialRequests: String(t.specialRequests || '').trim(),
+      emergencyContactName: String(t.emergencyContactName || '').trim(),
+      emergencyContactNumber: String(t.emergencyContactNumber || '').trim(),
+      travellerType: type,
+      isLead: i === 0,
+      docRequirement: getDocumentRequirementsForTraveller({
+        ageOnDeparture: age,
+        region: draft.region || 'india',
+      }),
+    });
+  }
+
+  if (!primaryAdultValid) {
+    throw new AppError('Primary adult (Traveller 1) must be 18 years or older on the departure date.', 400);
+  }
+  if (adultCount !== draft.adults || childCount !== draft.children) {
+    throw new AppError('Traveller breakdown does not match selected adults and children.', 400);
+  }
+
+  draft.travellers = validated;
+  draft.currentStep = Math.max(draft.currentStep || 1, 2);
+  await draft.save();
+
+  return { currentStep: draft.currentStep, travellers: draft.travellers };
+};
+
+export const uploadCheckoutDocument = async ({
+  userId,
+  draftId,
+  travellerIndex,
+  docType,
+  side = 'front',
+  file,
+  metadata = {},
+}) => {
+  const draft = await BookingQuote.findOne({ draftId, userId });
+  if (!draft) throw new AppError('Booking draft not found or expired.', 404);
+
+  const idx = Number(travellerIndex);
+  const traveller = draft.travellers?.[idx];
+  if (!traveller) throw new AppError('Save traveller details before uploading documents.', 400);
+
+  const reqs = getDocumentRequirementsForTraveller({
+    ageOnDeparture: traveller.age,
+    region: draft.region || 'india',
+  });
+  if (!reqs.allowedTypes.includes(docType)) {
+    throw new AppError(`Document type "${docType}" is not permitted for this traveller.`, 400);
+  }
+  if (reqs.requiresGuardianConsent && metadata.guardianConsent !== true && metadata.guardianConsent !== 'true') {
+    throw new AppError('Guardian consent is required for minor travellers.', 400);
+  }
+  if (reqs.requiresPassportFields) {
+    if (!metadata.issuingCountry || !metadata.passportExpiry) {
+      throw new AppError('Passport issuing country and expiry date are required.', 400);
+    }
+    if (String(metadata.passportExpiry) <= draft.endDate) {
+      throw new AppError('Passport expiry date must be after the trip return date.', 400);
+    }
+  }
+
+  const mimeType = inspectFileBufferSecurity(file?.buffer, file?.originalname);
+  const opaqueId = `doc_${crypto.randomBytes(10).toString('hex')}`;
+  const folder = `voyantra/bookings/${draftId}/travellers/t-${idx}`;
+  const uploaded = await uploadBufferToCloudinaryPrivate({
+    buffer: file.buffer,
+    mimeType,
+    folder,
+    publicId: opaqueId,
+  });
+
+  const existingDocs = Array.isArray(draft.documents) ? [...draft.documents] : [];
+  const docIdx = existingDocs.findIndex((d) => d.travellerIndex === idx);
+  const prevEntry = docIdx >= 0 ? existingDocs[docIdx] : { travellerIndex: idx, sides: {} };
+
+  const maskedLast4 = metadata.maskedLast4
+    ? `XXXX-XXXX-${String(metadata.maskedLast4).replace(/\D/g, '').slice(-4)}`
+    : null;
+
+  const updatedEntry = {
+    travellerIndex: idx,
+    docType,
+    maskedLabel: maskedLast4,
+    issuingCountry: metadata.issuingCountry || null,
+    passportExpiry: metadata.passportExpiry || null,
+    guardianConsent: Boolean(metadata.guardianConsent === true || metadata.guardianConsent === 'true'),
+    uploadStatus: 'UPLOADED',
+    sides: {
+      ...(prevEntry.sides || {}),
+      [side]: {
+        fileName: file.originalname,
+        sizeBytes: file.size || file.buffer.length,
+        mimeType,
+        uploadedAt: new Date().toISOString(),
+        ...uploaded,
+      },
+    },
+  };
+
+  if (docIdx >= 0) existingDocs[docIdx] = updatedEntry;
+  else existingDocs.push(updatedEntry);
+
+  draft.documents = existingDocs;
+  const allComplete = areDraftDocumentsComplete(draft);
+  if (allComplete) {
+    draft.currentStep = Math.max(draft.currentStep || 2, 3);
+  }
+  await draft.save();
+
+  return {
+    document: updatedEntry,
+    allDocumentsComplete: allComplete,
+    currentStep: draft.currentStep,
+  };
+};
+
+export const removeCheckoutDocument = async ({ userId, draftId, travellerIndex, side }) => {
+  const draft = await BookingQuote.findOne({ draftId, userId });
+  if (!draft) throw new AppError('Booking draft not found.', 404);
+
+  const idx = Number(travellerIndex);
+  const docs = Array.isArray(draft.documents) ? [...draft.documents] : [];
+  const entryIdx = docs.findIndex((d) => d.travellerIndex === idx);
+  if (entryIdx >= 0) {
+    if (side && docs[entryIdx].sides) {
+      delete docs[entryIdx].sides[side];
+      if (Object.keys(docs[entryIdx].sides).length === 0) {
+        docs.splice(entryIdx, 1);
+      }
+    } else {
+      docs.splice(entryIdx, 1);
+    }
+  }
+  draft.documents = docs;
+  await draft.save();
+  return { documents: draft.documents };
+};
+
+export const areDraftDocumentsComplete = (draft) => {
+  const travellers = draft.travellers || [];
+  const docs = draft.documents || [];
+  if (!travellers.length) return false;
+
+  return travellers.every((t, idx) => {
+    const entry = docs.find((d) => d.travellerIndex === idx);
+    if (!entry || entry.uploadStatus !== 'UPLOADED') return false;
+    const reqs = getDocumentRequirementsForTraveller({
+      ageOnDeparture: t.age,
+      region: draft.region || 'india',
+    });
+    if (!entry.sides?.front) return false;
+    if (reqs.requiresFrontAndBack && !entry.sides?.back && entry.docType !== 'birth_certificate') {
+      return false;
+    }
+    return true;
+  });
+};
+
+export const applyCheckoutCoupon = async ({ userId, draftId, couponCode }) => {
+  const draft = await BookingQuote.findOne({ draftId, userId });
+  if (!draft) throw new AppError('Booking draft not found.', 404);
+
+  const clean = String(couponCode || '').trim().toUpperCase();
+  if (clean) {
+    const dbOffer = await Offer.findOne({ code: clean, isActive: true }).lean().catch(() => null);
+    const catalogOffer = COUPON_CATALOG[clean];
+    if (!dbOffer && !catalogOffer) {
+      throw new AppError('Invalid or expired coupon code.', 400);
+    }
+    if (dbOffer?.validTo && new Date(dbOffer.validTo) < new Date()) {
+      throw new AppError('This coupon code has expired.', 400);
+    }
+  }
+
+  const prevQuote = draft.pricingBreakdown || {};
+  const recomputed = calculateServerPackageQuote({
+    basePricePerPerson: prevQuote.basePricePerPerson || Math.round(draft.totalAmount / Math.max(1, draft.adults)),
+    durationNights: draft.durationNights || 3,
+    adults: draft.adults,
+    children: draft.children,
+    hotelStays: [],
+    selectedRooms: draft.customization?.selectedRooms || {},
+    selectedVehicleId: draft.customization?.selectedVehicleId || 'ac-sedan',
+    selectedActivities: Object.values(draft.customization?.selectedActivitiesByDay || {}).flat(),
+    couponCode: clean,
+    isSample: false,
+  });
+
+  // Preserve roomUpgradeCost from validated draft quote
+  const roomUpgrade = Number(prevQuote.roomUpgradeCost || 0);
+  const subtotal = recomputed.basePackageCost + roomUpgrade + recomputed.vehicleUpgradeCost + recomputed.activitiesCost;
+  const discount = clean && COUPON_CATALOG[clean]
+    ? Math.min(COUPON_CATALOG[clean].maxDiscount, Math.round((subtotal * COUPON_CATALOG[clean].percent) / 100))
+    : 0;
+  const taxable = Math.max(0, subtotal - discount);
+  const taxes = Math.round(taxable * 0.05);
+  const finalTotal = taxable + taxes;
+
+  draft.couponCode = clean || null;
+  draft.pricingBreakdown = {
+    ...prevQuote,
+    subtotalBeforeDiscount: subtotal,
+    discountAmount: discount,
+    appliedCoupon: clean || null,
+    taxesAmount: taxes,
+    finalTotal,
+    perPersonEstimate: Math.round(finalTotal / Math.max(1, draft.adults + draft.children)),
+    bookingAdvance: finalTotal, // 100% full payment only
+  };
+  draft.totalAmount = finalTotal;
+  await draft.save();
+
+  return { couponCode: draft.couponCode, quote: draft.pricingBreakdown, totalAmount: finalTotal };
+};
+
+export const acceptCheckoutTerms = async ({ userId, draftId, accepted, policyVersion = 'v1' }) => {
+  if (!accepted) {
+    throw new AppError('You must agree to the Voyantra booking terms and cancellation policy.', 400);
+  }
+  const draft = await BookingQuote.findOne({ draftId, userId });
+  if (!draft) throw new AppError('Booking draft not found.', 404);
+  if (!draft.travellers?.length) {
+    throw new AppError('Complete Traveller Details first.', 400);
+  }
+  if (!areDraftDocumentsComplete(draft)) {
+    throw new AppError('Complete required document uploads before proceeding to payment.', 400);
+  }
+
+  draft.termsAccepted = true;
+  draft.acceptedPolicyVersion = policyVersion;
+  draft.currentStep = 4;
+  await draft.save();
+  return { currentStep: 4, termsAccepted: true };
+};
+
+export const createRazorpayOrderForDraft = async ({ userId, draftId }) => {
+  const draft = await BookingQuote.findOne({ draftId, userId });
+  if (!draft) throw new AppError('Booking draft not found or expired.', 404);
+  if (draft.isSample) {
+    throw new AppError('Preview-only packages cannot be purchased.', 400);
+  }
+  if (!draft.travellers?.length || !areDraftDocumentsComplete(draft) || !draft.termsAccepted) {
+    throw new AppError('Complete traveller details, document uploads, and terms acceptance first.', 400);
+  }
+
+  // If already confirmed, return existing confirmation without creating a duplicate order
+  if (draft.status === 'confirmed' && draft.bookingCode) {
+    return {
+      alreadyConfirmed: true,
+      bookingCode: draft.bookingCode,
+    };
+  }
+
+  // Server-authoritative 100% full payment in integer paise
+  const fullAmountInr = Math.round(Number(draft.totalAmount));
+  const amountPaise = fullAmountInr * 100;
+  if (amountPaise <= 0) {
+    throw new AppError('Invalid booking total.', 400);
+  }
+
+  const rzp = getRazorpayClient();
+  const order = await rzp.orders.create({
+    amount: amountPaise,
+    currency: 'INR',
+    receipt: draft.draftId,
+    notes: {
+      draftId: draft.draftId,
+      packageKey: draft.packageKey,
+      destination: draft.destination,
+    },
+  });
+
+  draft.razorpayOrderId = order.id;
+  draft.status = 'payment_pending';
+  await draft.save();
+
+  return {
+    alreadyConfirmed: false,
+    orderId: order.id,
+    amountPaise: order.amount,
+    amountInr: fullAmountInr,
+    currency: order.currency,
+    keyId: process.env.RAZORPAY_KEY_ID,
+    draftId: draft.draftId,
+    packageTitle: draft.packageTitle,
+  };
+};
+
+export const verifyRazorpayPaymentAndConfirm = async ({
+  userId,
+  draftId,
+  razorpayOrderId,
+  razorpayPaymentId,
+  razorpaySignature,
+}) => {
+  const draft = await BookingQuote.findOne({ draftId, userId });
+  if (!draft) throw new AppError('Booking draft not found.', 404);
+
+  // Idempotency: return existing booking if this paymentId was already captured
+  const existingPayment = await Payment.findOne({ razorpayPaymentId }).lean();
+  if (existingPayment && existingPayment.status === 'captured') {
+    const existingBooking = await Booking.findById(existingPayment.bookingId).lean();
+    if (existingBooking) {
+      return {
+        bookingCode: existingBooking.bookingCode,
+        paymentId: razorpayPaymentId,
+        status: 'CONFIRMED',
+        booking: formatBookingSummary(existingBooking),
+      };
+    }
+  }
+
+  if (!verifyPaymentSignature({ orderId: razorpayOrderId, paymentId: razorpayPaymentId, signature: razorpaySignature })) {
+    draft.status = 'payment_failed';
+    await draft.save();
+    throw new AppError('Payment signature verification failed.', 400);
+  }
+
+  if (draft.razorpayOrderId && draft.razorpayOrderId !== razorpayOrderId) {
+    throw new AppError('Order ID mismatch for this booking draft.', 400);
+  }
+
+  const bookingCode = draft.bookingCode || `VOY-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+  const fullAmount = Math.round(Number(draft.totalAmount));
+  const lead = draft.travellers?.[0] || {};
+
+  const createdBooking = await Booking.create({
+    bookingCode,
+    idempotencyKey: razorpayPaymentId,
+    userId,
+    packageKey: draft.packageKey,
+    packageTitleSnapshot: draft.packageTitle,
+    packageImageSnapshot: draft.packageImage,
+    destinationSnapshot: draft.destination,
+    itinerarySnapshot: draft.customization?.customizedItinerary || [],
+    hotelSnapshot: draft.customization?.selectedRooms || {},
+    transfersSnapshot: draft.customization?.selectedVehicleId || 'ac-sedan',
+    pricingBreakdown: draft.pricingBreakdown,
+    couponCode: draft.couponCode,
+    acceptedPolicyVersion: draft.acceptedPolicyVersion || 'v1',
+    termsAcceptedAt: new Date(),
+    razorpayOrderId,
+    razorpayPaymentId,
+    startDate: new Date(draft.travelDate),
+    endDate: new Date(draft.endDate),
+    durationDays: draft.durationDays || 4,
+    durationNights: draft.durationNights ?? 3,
+    adultsCount: draft.adults,
+    childrenCount: draft.children,
+    travellers: draft.travellers,
+    documents: draft.documents,
+    baseAmount: draft.pricingBreakdown?.basePackageCost || fullAmount,
+    taxesAmount: draft.pricingBreakdown?.taxesAmount || 0,
+    discountAmount: draft.pricingBreakdown?.discountAmount || 0,
+    totalAmount: fullAmount,
+    currency: 'INR',
+    status: 'CONFIRMED',
+    paymentStatus: 'PAID',
+    guideAssignment: {
+      status: 'UNASSIGNED',
+      history: [],
+    },
+  });
+
+  await Payment.create({
+    bookingId: createdBooking._id,
+    userId,
+    razorpayOrderId,
+    razorpayPaymentId,
+    razorpaySignature,
+    amount: fullAmount,
+    currency: 'INR',
+    status: 'captured',
+    paidAt: new Date(),
+  });
+
+  draft.status = 'confirmed';
+  draft.razorpayPaymentId = razorpayPaymentId;
+  draft.bookingId = createdBooking._id;
+  draft.bookingCode = bookingCode;
+  draft.currentStep = 4;
+  await draft.save();
+
+  // Send confirmation email (never blocks response; never exposes guide info)
+  if (lead.email) {
+    emailService
+      .sendBookingConfirmationEmail({
+        toEmail: lead.email,
+        toName: lead.fullName,
+        bookingCode,
+        packageTitle: draft.packageTitle,
+        destination: draft.destination,
+        travelDates: `${draft.travelDate} to ${draft.endDate}`,
+        travellersText: `${draft.adults} Adults${draft.children ? `, ${draft.children} Children` : ''}`,
+        accommodationText: 'Confirmed as per selected room tiers',
+        transfersText: draft.customization?.selectedVehicleId || 'Private AC Sedan',
+        totalPaidText: formatINR(fullAmount),
+      })
+      .then(async (res) => {
+        if (!res?.skipped) {
+          await Booking.updateOne(
+            { _id: createdBooking._id },
+            { $set: { 'emailNotifications.confirmationSentAt': new Date() } }
+          );
+        }
+      })
+      .catch(() => {});
+  }
+
+  return {
+    bookingCode,
+    paymentId: razorpayPaymentId,
+    status: 'CONFIRMED',
+    booking: formatBookingSummary(createdBooking),
+  };
+};
+
+export const handleRazorpayWebhook = async (rawBody, signature) => {
+  if (!verifyWebhookSignature(rawBody, signature)) {
+    throw new AppError('Invalid Razorpay webhook signature.', 400);
+  }
+  const event = JSON.parse(Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : String(rawBody));
+  const eventName = event?.event;
+  const paymentEntity = event?.payload?.payment?.entity;
+
+  if (eventName === 'payment.captured' && paymentEntity?.order_id) {
+    await Payment.updateOne(
+      { razorpayOrderId: paymentEntity.order_id },
+      { $set: { status: 'captured', razorpayPaymentId: paymentEntity.id, paidAt: new Date() } }
+    );
+  } else if (eventName === 'payment.failed' && paymentEntity?.order_id) {
+    await BookingQuote.updateOne(
+      { razorpayOrderId: paymentEntity.order_id, status: { $ne: 'confirmed' } },
+      { $set: { status: 'payment_failed' } }
+    );
+  }
+  return { received: true, event: eventName };
+};
+
+export const getCheckoutPaymentStatus = async ({ userId, draftId }) => {
+  const draft = await BookingQuote.findOne({ draftId, userId }).lean();
+  if (!draft) throw new AppError('Booking draft not found.', 404);
+  return {
+    draftId: draft.draftId,
+    status: draft.status,
+    bookingCode: draft.bookingCode || null,
+    razorpayOrderId: draft.razorpayOrderId || null,
+    razorpayPaymentId: draft.razorpayPaymentId || null,
+  };
+};
+
+// ============================================================================
+// PDF GENERATION (RECEIPT / INVOICE & CUSTOMIZED ITINERARY — NO PII DOCUMENTS)
+// ============================================================================
+
+const buildPdfBuffer = (drawFn) =>
+  new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ margin: 48, size: 'A4' });
+    const chunks = [];
+    doc.on('data', (c) => chunks.push(c));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+    drawFn(doc);
+    doc.end();
+  });
+
+export const generateBookingVoucherPdf = async ({ userId, bookingIdOrCode, type = 'receipt', allowAdmin = false }) => {
+  const b = await findOwnedBooking(userId, bookingIdOrCode, { allowAdmin });
+  const filename = `${b.bookingCode}-${type === 'itinerary' ? 'itinerary' : 'receipt'}.pdf`;
+
+  const buffer = await buildPdfBuffer((doc) => {
+    doc.fontSize(20).fillColor('#00484B').text('VOYANTRA', { continued: true });
+    doc.fontSize(11).fillColor('#606060').text('   Your Journey, Your Way.');
+    doc.moveDown(0.5);
+    doc.moveTo(48, doc.y).lineTo(547, doc.y).strokeColor('#E2E5E4').stroke();
+    doc.moveDown(1);
+
+    doc.fontSize(16).fillColor('#171717').text(
+      type === 'itinerary' ? 'Customized Travel Itinerary' : 'Booking Receipt & Invoice'
+    );
+    doc.moveDown(0.5);
+    doc.fontSize(10).fillColor('#303030');
+    doc.text(`Booking Reference: ${b.bookingCode}`);
+    doc.text(`Package: ${b.packageTitleSnapshot} (${b.destinationSnapshot || ''})`);
+    doc.text(`Travel Dates: ${new Date(b.startDate).toDateString()} – ${new Date(b.endDate).toDateString()}`);
+    doc.text(`Duration: ${b.durationDays} Days / ${b.durationNights} Nights`);
+    doc.text(`Travellers: ${(b.travellers || []).map((t) => t.fullName).join(', ') || `${b.adultsCount} Adults`}`);
+    doc.moveDown(0.8);
+
+    if (type !== 'itinerary') {
+      doc.fontSize(12).fillColor('#00484B').text('Payment Summary');
+      doc.fontSize(10).fillColor('#303030');
+      doc.text(`Base Package Amount: ${formatINR(b.baseAmount)}`);
+      doc.text(`Taxes (GST): ${formatINR(b.taxesAmount)}`);
+      if (b.discountAmount > 0) doc.text(`Discount: -${formatINR(b.discountAmount)}`);
+      doc.fontSize(12).text(`Total Paid: ${formatINR(b.totalAmount)} (${normalizePaymentStatus(b.paymentStatus)} — Paid in Full)`);
+      if (b.razorpayPaymentId) doc.fontSize(9).text(`Payment Ref: ${b.razorpayPaymentId}`);
+    } else {
+      doc.fontSize(12).fillColor('#00484B').text('Stay & Transfer Summary');
+      doc.fontSize(10).fillColor('#303030');
+      doc.text(`Vehicle: ${b.transfersSnapshot || 'Private AC Vehicle'}`);
+      doc.moveDown(0.5);
+      const itin = Array.isArray(b.itinerarySnapshot) ? b.itinerarySnapshot : [];
+      if (itin.length) {
+        doc.fontSize(12).fillColor('#00484B').text('Day-by-Day Itinerary');
+        doc.fontSize(10).fillColor('#303030');
+        itin.forEach((d, idx) => {
+          doc.text(`Day ${d.dayNumber || idx + 1}: ${d.title || ''}`);
+        });
+      }
+    }
+
+    doc.moveDown(1.5);
+    doc.fontSize(9).fillColor('#606060').text('Support: support@voyantra.in | VOYANTRA Travel Desk');
+  });
+
+  return { filename, buffer };
+};
+
+// ============================================================================
+// MY BOOKINGS, CANCELLATION & REFUNDS
+// ============================================================================
+
 export const getUserBookings = async ({ userId, status = 'all', search = '' }) => {
   const allDocs = await Booking.find({ userId, isActive: true })
     .sort({ startDate: -1, createdAt: -1 })
@@ -61,35 +872,37 @@ export const getUserBookings = async ({ userId, status = 'all', search = '' }) =
   const counts = {
     all: allDocs.length,
     upcoming: 0,
+    ongoing: 0,
     completed: 0,
     cancelled: 0,
     pending_payment: 0,
-    ongoing: 0,
   };
 
   for (const doc of allDocs) {
-    if (['confirmed', 'ongoing', 'pending_payment'].includes(doc.status)) {
-      counts.upcoming += 1;
-    }
-    if (doc.status === 'completed') counts.completed += 1;
-    if (['cancelled', 'refunded'].includes(doc.status)) counts.cancelled += 1;
-    if (doc.status === 'pending_payment') counts.pending_payment += 1;
-    if (doc.status === 'ongoing') counts.ongoing += 1;
+    const st = normalizeBookingStatus(doc.status);
+    if (['CONFIRMED', 'ONGOING', 'PAYMENT_PENDING'].includes(st)) counts.upcoming += 1;
+    if (st === 'ONGOING') counts.ongoing += 1;
+    if (st === 'COMPLETED') counts.completed += 1;
+    if (['CANCELLED', 'CANCELLATION_REQUESTED'].includes(st)) counts.cancelled += 1;
+    if (['PAYMENT_PENDING', 'PAYMENT_FAILED'].includes(st)) counts.pending_payment += 1;
   }
 
   const normalizedStatus = String(status || 'all').toLowerCase();
   const normalizedSearch = String(search || '').trim().toLowerCase();
 
   const filtered = allDocs.filter((doc) => {
+    const st = normalizeBookingStatus(doc.status);
     let matchesStatus = true;
     if (normalizedStatus === 'upcoming') {
-      matchesStatus = ['confirmed', 'ongoing', 'pending_payment'].includes(doc.status);
+      matchesStatus = ['CONFIRMED', 'ONGOING', 'PAYMENT_PENDING'].includes(st);
     } else if (normalizedStatus === 'completed') {
-      matchesStatus = doc.status === 'completed';
+      matchesStatus = st === 'COMPLETED';
     } else if (normalizedStatus === 'cancelled') {
-      matchesStatus = ['cancelled', 'refunded'].includes(doc.status);
-    } else if (['pending_payment', 'ongoing'].includes(normalizedStatus)) {
-      matchesStatus = doc.status === normalizedStatus;
+      matchesStatus = ['CANCELLED', 'CANCELLATION_REQUESTED'].includes(st);
+    } else if (normalizedStatus === 'ongoing') {
+      matchesStatus = st === 'ONGOING';
+    } else if (normalizedStatus === 'pending_payment') {
+      matchesStatus = ['PAYMENT_PENDING', 'PAYMENT_FAILED'].includes(st);
     }
 
     if (!matchesStatus) return false;
@@ -139,8 +952,8 @@ export const getBookingRefund = async ({ userId, bookingIdOrCode }) => {
   return {
     bookingCode: doc.bookingCode,
     packageTitle: doc.packageTitleSnapshot,
-    bookingStatus: doc.status,
-    paymentStatus: doc.paymentStatus,
+    bookingStatus: normalizeBookingStatus(doc.status),
+    paymentStatus: normalizePaymentStatus(doc.paymentStatus),
     refund: refund || null,
   };
 };
@@ -152,11 +965,8 @@ const computeCancellationQuote = (booking) => {
   const total = Number(booking.totalAmount);
 
   let feePercent = 0;
-  if (daysUntilTrip < 7) {
-    feePercent = 50;
-  } else if (daysUntilTrip < 14) {
-    feePercent = 25;
-  }
+  if (daysUntilTrip < 7) feePercent = 50;
+  else if (daysUntilTrip < 14) feePercent = 25;
 
   const cancellationFee = Math.round((total * feePercent) / 100);
   const estimatedRefund = Math.max(0, total - cancellationFee);
@@ -170,13 +980,20 @@ const computeCancellationQuote = (booking) => {
   };
 };
 
-export const cancelBooking = async ({ userId, bookingIdOrCode, reason = '', previewOnly = false }) => {
-  const booking = await findOwnedBooking(userId, bookingIdOrCode);
+export const cancelBooking = async ({
+  userId,
+  bookingIdOrCode,
+  reason = '',
+  previewOnly = false,
+  allowAdmin = false,
+}) => {
+  const booking = await findOwnedBooking(userId, bookingIdOrCode, { allowAdmin });
+  const st = normalizeBookingStatus(booking.status);
 
-  if (['cancelled', 'refunded'].includes(booking.status)) {
+  if (['CANCELLED'].includes(st)) {
     throw new AppError('This booking has already been cancelled.', 400);
   }
-  if (booking.status === 'completed') {
+  if (st === 'COMPLETED') {
     throw new AppError('Completed bookings cannot be cancelled.', 400);
   }
 
@@ -190,60 +1007,78 @@ export const cancelBooking = async ({ userId, bookingIdOrCode, reason = '', prev
     };
   }
 
-  const nextPaymentStatus =
-    booking.paymentStatus === 'paid' ? 'refund_initiated' : booking.paymentStatus;
+  const isPaid = ['PAID', 'paid'].includes(booking.paymentStatus);
+  let providerRefundId = null;
+  let refundStatus = 'initiated';
 
-  const session = await mongoose.startSession();
-  try {
-    await session.withTransaction(async () => {
-      booking.status = 'cancelled';
-      booking.paymentStatus = nextPaymentStatus;
-      booking.cancellationReason = reason || 'Cancelled by traveller';
-      booking.cancelledAt = new Date();
-      await booking.save({ session });
+  if (isPaid && quote.estimatedRefund > 0 && booking.razorpayPaymentId && process.env.RAZORPAY_KEY_ID) {
+    try {
+      const rzp = getRazorpayClient();
+      const rzpRefund = await rzp.payments.refund(booking.razorpayPaymentId, {
+        amount: quote.estimatedRefund * 100,
+        notes: { bookingCode: booking.bookingCode, reason: reason || 'Cancelled by user' },
+      });
+      providerRefundId = rzpRefund?.id || null;
+      refundStatus = rzpRefund?.status === 'processed' ? 'processed' : 'initiated';
+    } catch {
+      refundStatus = 'initiated';
+    }
+  }
 
-      if (booking.paymentStatus === 'refund_initiated') {
-        await Refund.create(
-          [
-            {
-              bookingId: booking._id,
-              userId,
-              refundAmount: quote.estimatedRefund,
-              currency: booking.currency || 'INR',
-              reason: booking.cancellationReason,
-              status: 'initiated',
-            },
-          ],
-          { session }
-        );
-      }
+  const nextPaymentStatus = isPaid ? 'PROCESSING' : booking.paymentStatus;
+
+  booking.status = 'CANCELLED';
+  booking.paymentStatus = nextPaymentStatus;
+  booking.cancellationReason = reason || 'Cancelled by traveller';
+  booking.cancelledAt = new Date();
+  if (booking.guideAssignment) {
+    booking.guideAssignment.status = 'UNASSIGNED';
+    booking.guideAssignment.scheduledNotifyAt = null;
+  }
+  await booking.save();
+
+  if (isPaid) {
+    await Refund.create({
+      bookingId: booking._id,
+      userId: booking.userId,
+      razorpayRefundId: providerRefundId,
+      refundAmount: quote.estimatedRefund,
+      currency: booking.currency || 'INR',
+      reason: booking.cancellationReason,
+      status: refundStatus,
     });
-  } finally {
-    await session.endSession();
+  }
+
+  const lead = booking.travellers?.[0];
+  if (lead?.email) {
+    emailService
+      .sendBookingCancellationEmail({
+        toEmail: lead.email,
+        toName: lead.fullName,
+        bookingCode: booking.bookingCode,
+        packageTitle: booking.packageTitleSnapshot,
+        refundAmountText: formatINR(quote.estimatedRefund),
+        reason: booking.cancellationReason,
+      })
+      .catch(() => {});
   }
 
   return {
     bookingCode: booking.bookingCode,
-    status: 'cancelled',
+    status: 'CANCELLED',
     paymentStatus: nextPaymentStatus,
     ...quote,
   };
 };
 
-export const submitBookingReview = async ({
-  userId,
-  bookingIdOrCode,
-  rating,
-  title,
-  comment,
-}) => {
+export const submitBookingReview = async ({ userId, bookingIdOrCode, rating, title, comment }) => {
   const booking = await findOwnedBooking(userId, bookingIdOrCode);
   const numericRating = Number(rating);
   if (!Number.isInteger(numericRating) || numericRating < 1 || numericRating > 5) {
     throw new AppError('Rating must be between 1 and 5.', 400);
   }
 
-  const review = await Review.findOneAndUpdate(
+  return Review.findOneAndUpdate(
     { bookingId: booking._id },
     {
       $set: {
@@ -257,14 +1092,224 @@ export const submitBookingReview = async ({
     },
     { upsert: true, returnDocument: 'after' }
   );
+};
 
-  return review;
+// ============================================================================
+// ADMIN BOOKING MANAGEMENT & MANUAL GUIDE ASSIGNMENT (2-DAY SCHEDULED EMAIL)
+// ============================================================================
+
+export const adminGetBookingsSummary = async ({ status = 'all', paymentStatus = 'all', search = '' } = {}) => {
+  const all = await Booking.find({ isActive: true }).sort({ createdAt: -1 }).lean();
+
+  const summary = {
+    totalBookings: all.length,
+    confirmedBookings: 0,
+    pendingPayments: 0,
+    failedPayments: 0,
+    upcomingTrips: 0,
+    ongoingTrips: 0,
+    completedTrips: 0,
+    cancelledBookings: 0,
+    totalRevenueInr: 0,
+    pendingGuideAssignments: 0,
+  };
+
+  for (const b of all) {
+    const st = normalizeBookingStatus(b.status);
+    const pt = normalizePaymentStatus(b.paymentStatus);
+    if (st === 'CONFIRMED') summary.confirmedBookings += 1;
+    if (st === 'PAYMENT_PENDING') summary.pendingPayments += 1;
+    if (st === 'PAYMENT_FAILED' || pt === 'FAILED') summary.failedPayments += 1;
+    if (['CONFIRMED', 'PAYMENT_PENDING'].includes(st)) summary.upcomingTrips += 1;
+    if (st === 'ONGOING') summary.ongoingTrips += 1;
+    if (st === 'COMPLETED') summary.completedTrips += 1;
+    if (st === 'CANCELLED') summary.cancelledBookings += 1;
+    if (pt === 'PAID') summary.totalRevenueInr += Number(b.totalAmount || 0);
+    if (st === 'CONFIRMED' && (!b.guideAssignment?.status || b.guideAssignment.status === 'UNASSIGNED')) {
+      summary.pendingGuideAssignments += 1;
+    }
+  }
+
+  const q = String(search || '').trim().toLowerCase();
+  const filtered = all.filter((b) => {
+    const st = normalizeBookingStatus(b.status);
+    const pt = normalizePaymentStatus(b.paymentStatus);
+    if (status !== 'all' && st !== status) return false;
+    if (paymentStatus !== 'all' && pt !== paymentStatus) return false;
+    if (!q) return true;
+    return (
+      String(b.bookingCode || '').toLowerCase().includes(q) ||
+      String(b.packageTitleSnapshot || '').toLowerCase().includes(q) ||
+      String(b.destinationSnapshot || '').toLowerCase().includes(q)
+    );
+  });
+
+  return {
+    summary,
+    bookings: filtered.map((b) => ({
+      ...formatBookingSummary(b),
+      customerName: b.travellers?.[0]?.fullName || 'Traveller',
+      customerEmail: b.travellers?.[0]?.email || '',
+    })),
+  };
+};
+
+export const adminAssignGuide = async ({
+  adminUserId,
+  bookingIdOrCode,
+  guideName,
+  guidePhone,
+  pickupLocation,
+  pickupTime = '09:00',
+  vehicleInfo = '',
+  specialInstructions = '',
+}) => {
+  const booking = await findOwnedBooking(adminUserId, bookingIdOrCode, { allowAdmin: true });
+  if (normalizeBookingStatus(booking.status) !== 'CONFIRMED') {
+    throw new AppError('Local guides can only be assigned to confirmed bookings.', 400);
+  }
+  if (!guideName || !guidePhone || !pickupLocation) {
+    throw new AppError('Guide name, contact phone, and pickup location are required.', 400);
+  }
+
+  // Prevent conflicting guide assignments on overlapping travel dates
+  const conflict = await Booking.findOne({
+    _id: { $ne: booking._id },
+    isActive: true,
+    status: { $in: ['CONFIRMED', 'confirmed', 'ONGOING', 'ongoing'] },
+    'guideAssignment.guideName': guideName,
+    startDate: { $lte: booking.endDate },
+    endDate: { $gte: booking.startDate },
+  }).lean();
+
+  if (conflict) {
+    throw new AppError(
+      `Guide "${guideName}" is already assigned to booking ${conflict.bookingCode} on overlapping dates.`,
+      409
+    );
+  }
+
+  const daysBefore = Number(process.env.GUIDE_EMAIL_DAYS_BEFORE || 2);
+  const [hh, mm] = String(process.env.GUIDE_EMAIL_TIME || '10:00').split(':').map(Number);
+  const scheduledDate = new Date(booking.startDate);
+  scheduledDate.setDate(scheduledDate.getDate() - daysBefore);
+  scheduledDate.setHours(hh || 10, mm || 0, 0, 0);
+
+  const isAlreadyNotified = Boolean(booking.guideAssignment?.notifiedAt);
+  const shouldSendNow = scheduledDate <= new Date();
+
+  const historyEntry = {
+    guideName,
+    guidePhone,
+    pickupLocation,
+    pickupTime,
+    assignedAt: new Date(),
+    assignedBy: adminUserId,
+  };
+
+  booking.guideAssignment = {
+    status: shouldSendNow ? 'NOTIFIED' : 'NOTIFICATION_SCHEDULED',
+    guideName,
+    guidePhone,
+    pickupLocation,
+    pickupTime,
+    vehicleInfo,
+    specialInstructions,
+    assignedAt: new Date(),
+    assignedBy: adminUserId,
+    scheduledNotifyAt: scheduledDate,
+    notifiedAt: shouldSendNow ? new Date() : booking.guideAssignment?.notifiedAt || null,
+    urgentAlert: false,
+    history: [...(booking.guideAssignment?.history || []), historyEntry],
+  };
+  await booking.save();
+
+  const lead = booking.travellers?.[0];
+  if (shouldSendNow && lead?.email) {
+    await emailService
+      .sendGuideDetailsEmail({
+        toEmail: lead.email,
+        toName: lead.fullName,
+        bookingCode: booking.bookingCode,
+        destination: booking.destinationSnapshot,
+        guideName,
+        guidePhone,
+        pickupLocation,
+        pickupTime,
+        vehicleInfo,
+        specialInstructions,
+        isUpdate: isAlreadyNotified,
+      })
+      .catch(() => {});
+  }
+
+  return {
+    bookingCode: booking.bookingCode,
+    guideStatus: booking.guideAssignment.status,
+    scheduledNotifyAt: scheduledDate.toISOString(),
+    sentImmediately: shouldSendNow,
+  };
+};
+
+export const processDueGuideNotifications = async () => {
+  const now = new Date();
+  const dueBookings = await Booking.find({
+    isActive: true,
+    status: { $in: ['CONFIRMED', 'confirmed'] },
+    'guideAssignment.status': 'NOTIFICATION_SCHEDULED',
+    'guideAssignment.scheduledNotifyAt': { $lte: now },
+  });
+
+  let sentCount = 0;
+  for (const b of dueBookings) {
+    const lead = b.travellers?.[0];
+    if (lead?.email && b.guideAssignment?.guideName) {
+      await emailService
+        .sendGuideDetailsEmail({
+          toEmail: lead.email,
+          toName: lead.fullName,
+          bookingCode: b.bookingCode,
+          destination: b.destinationSnapshot,
+          guideName: b.guideAssignment.guideName,
+          guidePhone: b.guideAssignment.guidePhone,
+          pickupLocation: b.guideAssignment.pickupLocation,
+          pickupTime: b.guideAssignment.pickupTime,
+          vehicleInfo: b.guideAssignment.vehicleInfo,
+          specialInstructions: b.guideAssignment.specialInstructions,
+        })
+        .catch(() => {});
+      b.guideAssignment.status = 'NOTIFIED';
+      b.guideAssignment.notifiedAt = new Date();
+      b.emailNotifications = {
+        ...(b.emailNotifications || {}),
+        guideSentAt: new Date(),
+      };
+      await b.save();
+      sentCount += 1;
+    }
+  }
+  return sentCount;
 };
 
 export default {
+  calculateAgeOnDate,
+  getDocumentRequirementsForTraveller,
+  saveCheckoutTravellers,
+  uploadCheckoutDocument,
+  removeCheckoutDocument,
+  applyCheckoutCoupon,
+  acceptCheckoutTerms,
+  createRazorpayOrderForDraft,
+  verifyRazorpayPaymentAndConfirm,
+  handleRazorpayWebhook,
+  getCheckoutPaymentStatus,
+  generateBookingVoucherPdf,
   getUserBookings,
   getBookingDetails,
   getBookingRefund,
   cancelBooking,
   submitBookingReview,
+  adminGetBookingsSummary,
+  adminAssignGuide,
+  processDueGuideNotifications,
 };
