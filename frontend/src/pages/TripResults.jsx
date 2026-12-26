@@ -27,6 +27,7 @@ import { FUJAIRAH_IMAGE_BY_SLUG, FUJAIRAH_REFERENCE_PACKAGES } from '../data/fuj
 import { SINGAPORE_IMAGE_BY_SLUG, SINGAPORE_REFERENCE_PACKAGES } from '../data/singaporeTripsFixture';
 import { QATAR_IMAGE_BY_SLUG, QATAR_REFERENCE_PACKAGES } from '../data/qatarTripsFixture';
 import { THAILAND_IMAGE_BY_SLUG, THAILAND_REFERENCE_PACKAGES } from '../data/thailandTripsFixture';
+import { BALI_IMAGE_BY_SLUG, BALI_REFERENCE_PACKAGES } from '../data/baliTripsFixture';
 import { cardImage } from '../voyantraCardImages.js';
 import { assetUrl, HERO_IMAGES } from '../data/catalogData';
 import Loader from './components/common/Loader';
@@ -218,6 +219,30 @@ const DESTINATION_FILTER_CONFIG = {
     ],
     showCustomerRating: false,
   },
+  bali: {
+    minPrice: 15000,
+    maxPrice: 60000,
+    step: 500,
+    nightsRange: { min: 5, max: 6 },
+    flightsOptions: ['Flights Included', 'Without Flights'],
+    starRatings: ['3 Star', '4 Star', '5 Star', 'Luxury Pool Villa'],
+    stayTransfers: [
+      'Private Pool Villa',
+      'Beachfront Hotel',
+      'Airport Transfers',
+      'Private AC Cab',
+    ],
+    attractions: [
+      'Nusa Penida Island',
+      'Ubud Rice Terrace',
+      'Uluwatu Sunset & Kecak',
+      'Bali Swing',
+      'Water Sports',
+      'Tanah Lot',
+    ],
+    themes: ['Honeymoon', 'Couple Special', 'Luxury Escape', 'Family & Kids'],
+    showCustomerRating: false,
+  },
   default: {
     minPrice: 10000,
     maxPrice: 80000,
@@ -242,6 +267,11 @@ const isQatarDestination = (destination) => {
   return key === 'qatar' || key === 'doha' || key === 'doha, qatar';
 };
 
+const isBaliDestination = (destination) => {
+  const key = String(destination || '').trim().toLowerCase();
+  return key === 'bali' || key === 'bali, indonesia';
+};
+
 const resolveDestinationHeroImage = (destination) => {
   const key = String(destination || '').trim().toLowerCase();
   if (key === 'goa') return assetUrl('images/voyantra/destinations/goa.webp');
@@ -251,6 +281,7 @@ const resolveDestinationHeroImage = (destination) => {
   if (key === 'singapore') return assetUrl('images/singapore/singapore-01.webp');
   if (isQatarDestination(key)) return assetUrl('images/qatar/qatar-01.webp');
   if (key === 'thailand') return assetUrl('images/thailand/thailand-02.webp');
+  if (isBaliDestination(key)) return assetUrl('images/bali/bali-01.webp');
   return cardImage(destination, HERO_IMAGES.destinations);
 };
 
@@ -262,12 +293,16 @@ const getConfigForDestination = (destination) => {
   if (key === 'singapore') return DESTINATION_FILTER_CONFIG.singapore;
   if (key === 'thailand') return DESTINATION_FILTER_CONFIG.thailand;
   if (isQatarDestination(key)) return DESTINATION_FILTER_CONFIG.qatar;
+  if (isBaliDestination(key)) return DESTINATION_FILTER_CONFIG.bali;
   return DESTINATION_FILTER_CONFIG.default;
 };
 
 const createInitialFilters = (config) => ({
   minPrice: config.minPrice,
   maxPrice: config.maxPrice,
+  minNights: config.nightsRange?.min ?? null,
+  maxNights: config.nightsRange?.max ?? null,
+  flights: [],
   durations: [],
   starRatings: [],
   stayTransfers: [],
@@ -301,6 +336,9 @@ const getResultsSubtitle = (destination, style, currentPage = 1) => {
   if (isQatarDestination(destKey)) {
     return 'Showing curated packages across Doha, Lusail, desert dunes & cultural escapes';
   }
+  if (isBaliDestination(destKey)) {
+    return 'Discover temples, pristine beaches, private pool villas & romantic getaways in Bali';
+  }
   if (destKey === 'thailand') {
     return currentPage >= 2
       ? 'Showing more curated packages across Hua Hin, Koh Tao, Ayutthaya, Pai & luxury retreats'
@@ -328,6 +366,7 @@ const mapApiPackage = (pkg, index) => {
   const joined = inclusions.join(' ').toLowerCase();
 
   const fallbackImg =
+    BALI_IMAGE_BY_SLUG[slug] ||
     THAILAND_IMAGE_BY_SLUG[slug] ||
     QATAR_IMAGE_BY_SLUG[slug] ||
     SINGAPORE_IMAGE_BY_SLUG[slug] ||
@@ -441,21 +480,86 @@ const FilterSidebarContent = ({ config, filters, setFilters, onClearAll }) => {
       </div>
 
       {/* Duration */}
-      <div className="voy-filter-group">
-        <h3>Duration</h3>
-        <div className="voy-checkbox-list">
-          {(config.durations || DURATION_OPTIONS).map((opt) => (
-            <label key={opt} className="voy-checkbox-item">
-              <input
-                type="checkbox"
-                checked={filters.durations.includes(opt)}
-                onChange={() => toggleArrayValue('durations', opt)}
-              />
-              <span>{opt}</span>
-            </label>
-          ))}
+      {config.nightsRange ? (
+        <div className="voy-filter-group">
+          <h3>Duration (in Nights)</h3>
+          <div className="voy-price-values">
+            <span>{filters.minNights} Nights</span>
+            <span>{filters.maxNights} Nights</span>
+          </div>
+          <div className="voy-dual-slider">
+            <div className="voy-slider-track" />
+            <div
+              className="voy-slider-range-fill"
+              style={{
+                left: `${((filters.minNights - config.nightsRange.min) / Math.max(1, config.nightsRange.max - config.nightsRange.min)) * 100}%`,
+                width: `${((filters.maxNights - filters.minNights) / Math.max(1, config.nightsRange.max - config.nightsRange.min)) * 100}%`,
+              }}
+            />
+            <input
+              type="range"
+              min={config.nightsRange.min}
+              max={config.nightsRange.max}
+              step={1}
+              value={filters.minNights}
+              aria-label="Minimum nights"
+              className="voy-range-input"
+              onChange={(e) => {
+                const val = Math.min(Number(e.target.value), filters.maxNights);
+                setFilters((p) => ({ ...p, minNights: val }));
+              }}
+            />
+            <input
+              type="range"
+              min={config.nightsRange.min}
+              max={config.nightsRange.max}
+              step={1}
+              value={filters.maxNights}
+              aria-label="Maximum nights"
+              className="voy-range-input"
+              onChange={(e) => {
+                const val = Math.max(Number(e.target.value), filters.minNights);
+                setFilters((p) => ({ ...p, maxNights: val }));
+              }}
+            />
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="voy-filter-group">
+          <h3>Duration</h3>
+          <div className="voy-checkbox-list">
+            {(config.durations || DURATION_OPTIONS).map((opt) => (
+              <label key={opt} className="voy-checkbox-item">
+                <input
+                  type="checkbox"
+                  checked={filters.durations.includes(opt)}
+                  onChange={() => toggleArrayValue('durations', opt)}
+                />
+                <span>{opt}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Flights (Bali) */}
+      {config.flightsOptions && (
+        <div className="voy-filter-group">
+          <h3>Flights</h3>
+          <div className="voy-checkbox-list">
+            {config.flightsOptions.map((opt) => (
+              <label key={opt} className="voy-checkbox-item">
+                <input
+                  type="checkbox"
+                  checked={filters.flights.includes(opt)}
+                  onChange={() => toggleArrayValue('flights', opt)}
+                />
+                <span>{opt}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Star Rating */}
       <div className="voy-filter-group">
@@ -683,6 +787,11 @@ const TripResults = () => {
             setUsingSampleFixture(true);
             return;
           }
+          if (isBaliDestination(destKey)) {
+            setPackages(BALI_REFERENCE_PACKAGES);
+            setUsingSampleFixture(true);
+            return;
+          }
           if (destKey === 'goa') {
             setPackages(GOA_REFERENCE_PACKAGES);
             setUsingSampleFixture(true);
@@ -715,6 +824,9 @@ const TripResults = () => {
           setUsingSampleFixture(true);
         } else if (isQatarDestination(destKey)) {
           setPackages(QATAR_REFERENCE_PACKAGES);
+          setUsingSampleFixture(true);
+        } else if (isBaliDestination(destKey)) {
+          setPackages(BALI_REFERENCE_PACKAGES);
           setUsingSampleFixture(true);
         } else if (destKey === 'goa') {
           setPackages(GOA_REFERENCE_PACKAGES);
@@ -844,6 +956,19 @@ const TripResults = () => {
         return false;
       }
 
+      if (filterConfig.nightsRange && filters.minNights !== null && filters.maxNights !== null) {
+        if (pkg.actualNights < filters.minNights || pkg.actualNights > filters.maxNights) {
+          return false;
+        }
+      }
+
+      if (filters.flights && filters.flights.length > 0) {
+        const matchesFlight = filters.flights.some((opt) =>
+          opt === 'Flights Included' ? pkg.flightIncluded === true : pkg.flightIncluded === false
+        );
+        if (!matchesFlight) return false;
+      }
+
       if (filters.durations.length > 0) {
         const n = pkg.actualNights;
         const matchesDuration = filters.durations.some((range) => {
@@ -857,7 +982,10 @@ const TripResults = () => {
       }
 
       if (filters.starRatings.length > 0) {
-        if (!filters.starRatings.includes(pkg.starRatingCategory)) return false;
+        const matchesStar = filters.starRatings.some(
+          (sr) => pkg.starRatingCategory === sr || (pkg.starRatings || []).includes(sr)
+        );
+        if (!matchesStar) return false;
       }
 
       if (filters.stayTransfers.length > 0) {
@@ -896,9 +1024,16 @@ const TripResults = () => {
       if (sortBy === 'duration') {
         return a.actualNights - b.actualNights || a.bestSellerRank - b.bestSellerRank;
       }
+      if (sortBy === 'rating') {
+        return (
+          b.rating - a.rating ||
+          b.reviewsCount - a.reviewsCount ||
+          a.bestSellerRank - b.bestSellerRank
+        );
+      }
       return a.bestSellerRank - b.bestSellerRank;
     });
-  }, [packages, filters, sortBy]);
+  }, [packages, filters, sortBy, filterConfig.nightsRange]);
 
   const destLower = destination.trim().toLowerCase();
   const isDubai = destLower === 'dubai';
@@ -907,7 +1042,8 @@ const TripResults = () => {
   const isSingapore = destLower === 'singapore';
   const isThailand = destLower === 'thailand';
   const isQatar = isQatarDestination(destLower);
-  const displayDestination = isQatar ? 'Qatar' : destination;
+  const isBali = isBaliDestination(destLower);
+  const displayDestination = isQatar ? 'Qatar' : isBali ? 'Bali' : destination;
   const locationLabel = isDubai
     ? 'Dubai, UAE'
     : isAbuDhabi
@@ -920,9 +1056,11 @@ const TripResults = () => {
             ? 'Thailand'
             : isQatar
               ? 'Doha, Qatar'
-              : destLower === 'goa'
-                ? 'Goa, India'
-                : destination;
+              : isBali
+                ? 'Bali, Indonesia'
+                : destLower === 'goa'
+                  ? 'Goa, India'
+                  : destination;
   const isInternational =
     isDubai ||
     isAbuDhabi ||
@@ -930,6 +1068,7 @@ const TripResults = () => {
     isSingapore ||
     isThailand ||
     isQatar ||
+    isBali ||
     packages.some((p) => p.region === 'international');
 
   const totalTravellers = adults + children + infants;
@@ -973,13 +1112,22 @@ const TripResults = () => {
   };
 
   const sortOptions = useMemo(
-    () => [
-      { key: 'best_seller', label: usingSampleFixture ? 'Best Seller' : 'Recommended' },
-      { key: 'price_asc', label: 'Price: Low to High' },
-      { key: 'price_desc', label: 'Price: High to Low' },
-      { key: 'duration', label: 'Duration' },
-    ],
-    [usingSampleFixture]
+    () =>
+      isBali
+        ? [
+            { key: 'best_seller', label: 'Popular' },
+            { key: 'price_asc', label: 'Price: Low to High' },
+            { key: 'price_desc', label: 'Price: High to Low' },
+            { key: 'duration', label: 'Duration' },
+            { key: 'rating', label: 'Rating' },
+          ]
+        : [
+            { key: 'best_seller', label: usingSampleFixture ? 'Best Seller' : 'Recommended' },
+            { key: 'price_asc', label: 'Price: Low to High' },
+            { key: 'price_desc', label: 'Price: High to Low' },
+            { key: 'duration', label: 'Duration' },
+          ],
+    [isBali, usingSampleFixture]
   );
 
   const origin = searchParams.get('origin') || '';
@@ -1009,7 +1157,7 @@ const TripResults = () => {
   const showSampleNotice = usingSampleFixture && !error;
 
   return (
-    <div className="voy-results-page" ref={pageRootRef}>
+    <div className={`voy-results-page ${isBali ? 'voy-results-page--bali' : ''}`} ref={pageRootRef}>
       {/* Mobile-only Sticky Header (<= 730px) */}
       <div className="voy-mobile-sticky-header" ref={mobileStickyRef}>
         <div className="voy-mobile-summary-pill">
@@ -1236,21 +1384,43 @@ const TripResults = () => {
 
           <div className="voy-results-main">
             <div className="voy-sort-bar">
-              <div className="voy-sort-left">
-                <span className="voy-sort-label">Sort by:</span>
-                <div className="voy-sort-pills" role="group" aria-label="Sort packages">
-                  {sortOptions.map((opt) => (
-                    <button
-                      key={opt.key}
-                      type="button"
-                      className={`voy-sort-btn ${sortBy === opt.key ? 'is-active' : ''}`}
-                      onClick={() => handleSortChange(opt.key)}
+              {isBali ? (
+                <div className="voy-bali-toolbar">
+                  <div className="voy-bali-tab is-active">
+                    All Packages ({filteredAndSorted.length})
+                  </div>
+                  <div className="voy-bali-sort-wrap">
+                    <label htmlFor="voy-bali-sort-select">Sorted By</label>
+                    <select
+                      id="voy-bali-sort-select"
+                      value={sortBy}
+                      onChange={(e) => handleSortChange(e.target.value)}
                     >
-                      {opt.label}
-                    </button>
-                  ))}
+                      {sortOptions.map((opt) => (
+                        <option key={opt.key} value={opt.key}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="voy-sort-left">
+                  <span className="voy-sort-label">Sort by:</span>
+                  <div className="voy-sort-pills" role="group" aria-label="Sort packages">
+                    {sortOptions.map((opt) => (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        className={`voy-sort-btn ${sortBy === opt.key ? 'is-active' : ''}`}
+                        onClick={() => handleSortChange(opt.key)}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             {loading ? (
@@ -1287,7 +1457,7 @@ const TripResults = () => {
                     return (
                       <article
                         key={pkg.id}
-                        className="voy-result-card"
+                        className={`voy-result-card ${isBali ? 'voy-result-card--bali' : ''}`}
                         tabIndex={0}
                         role="button"
                         aria-label={`View details and book ${pkg.title}`}
@@ -1355,7 +1525,13 @@ const TripResults = () => {
                             <span className="voy-rating-reviews">({pkg.reviewsCount} reviews)</span>
                           </div>
 
-                          <p className="voy-result-inclusions">{pkg.inclusions.join(' · ')}</p>
+                          {isBali && pkg.staySummary && (
+                            <p className="voy-bali-stay-summary">{pkg.staySummary}</p>
+                          )}
+
+                          <p className="voy-result-inclusions">
+                            {pkg.inclusions.join(isBali ? ' • ' : ' · ')}
+                          </p>
 
                           {/* Mobile 2-column bulleted inclusions & teal checkmark highlights */}
                           <div className="voy-mobile-highlights-grid">
@@ -1376,15 +1552,29 @@ const TripResults = () => {
                             </ul>
                           </div>
 
-                          <div className="voy-result-card-footer">
+                          <div className={`voy-result-card-footer ${isBali ? 'voy-bali-card-footer' : ''}`}>
                             <span className="voy-mobile-view-details-label">View details</span>
 
                             <div className="voy-price-block">
-                              <strong className="voy-price-amount">
-                                ₹{Number(pkg.pricePerPerson).toLocaleString('en-IN')}
-                              </strong>
-                              <span className="voy-price-unit">/ person</span>
-                              {totalTravellers > 1 && (
+                              <div className="voy-bali-price-line">
+                                <strong className="voy-price-amount">
+                                  ₹{Number(pkg.pricePerPerson).toLocaleString('en-IN')}
+                                </strong>
+                                <span className="voy-price-unit">/ person</span>
+                              </div>
+                              {isBali && (
+                                <span className="voy-bali-party-total">
+                                  ₹{(Number(pkg.pricePerPerson) * adults).toLocaleString('en-IN')} for{' '}
+                                  {adults} {adults === 1 ? 'adult' : 'adults'}
+                                </span>
+                              )}
+                              {isBali && pkg.extraOff && (
+                                <span className="voy-bali-extra-off">
+                                  Extra ₹{Number(pkg.extraOff).toLocaleString('en-IN')} off · Use Code{' '}
+                                  {pkg.promoCode || 'HDFCEMI'}
+                                </span>
+                              )}
+                              {!isBali && totalTravellers > 1 && (
                                 <span className="voy-mobile-party-total">
                                   Est. ₹{estPartyTotal.toLocaleString('en-IN')} total
                                 </span>

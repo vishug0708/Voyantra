@@ -6,6 +6,7 @@ import { FUJAIRAH_REFERENCE_PACKAGES } from '../../data/fujairahTripsFixture';
 import { QATAR_REFERENCE_PACKAGES } from '../../data/qatarTripsFixture';
 import { SINGAPORE_REFERENCE_PACKAGES } from '../../data/singaporeTripsFixture';
 import { THAILAND_REFERENCE_PACKAGES } from '../../data/thailandTripsFixture';
+import { BALI_REFERENCE_PACKAGES } from '../../data/baliTripsFixture';
 import { resolvePackageGallery } from './packageImageResolver';
 import {
   buildPackageHotelStays,
@@ -33,6 +34,7 @@ export const ALL_CATALOG_PACKAGES = [
   ...QATAR_REFERENCE_PACKAGES.map((p) => ({ ...p, region: 'international' })),
   ...SINGAPORE_REFERENCE_PACKAGES.map((p) => ({ ...p, region: 'international' })),
   ...THAILAND_REFERENCE_PACKAGES.map((p) => ({ ...p, region: 'international' })),
+  ...BALI_REFERENCE_PACKAGES.map((p) => ({ ...p, region: 'international' })),
 ];
 
 export const findCatalogPackageById = (packageId) => {
