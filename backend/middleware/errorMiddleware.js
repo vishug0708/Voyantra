@@ -53,10 +53,12 @@ export const errorHandler = (err, req, res, _next) => {
   } else if (isCastError) {
     message = 'Invalid identifier format.';
   } else if (err.name === 'ValidationError') {
-    message =
-      Object.values(err.errors || {})
-        .map((e) => e.message)
-        .join(' ') || 'Validation failed.';
+    console.error(`[ValidationError] ${req.method} ${req.originalUrl}:`, err.message);
+    message = isProd
+      ? 'Please check the submitted details and try again.'
+      : Object.values(err.errors || {})
+          .map((e) => e.message)
+          .join(' ') || 'Validation failed.';
   } else if (isDatabaseError && isProd) {
     message = 'A database error occurred. Please try again later.';
   } else if (err.isOperational) {

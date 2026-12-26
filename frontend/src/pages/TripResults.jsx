@@ -2125,7 +2125,7 @@ const TripResults = () => {
                   }
                 }}
               >
-                {selectedPackage.isSample ? 'Preview fixture (verification required)' : 'Proceed to book'}
+                {selectedPackage.isSample ? 'View details' : 'Proceed to book'}
               </button>
             </div>
           </div>

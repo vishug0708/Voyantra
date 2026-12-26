@@ -8,13 +8,16 @@ import {
 } from '../services/packageCustomizationService.js';
 import * as bookingService from '../services/bookingService.js';
 import * as homeService from '../services/homeService.js';
-import {
+import mongoose, {
   Booking,
   BookingQuote,
   Destination,
   Package,
   Payment,
   User,
+  buildUserIdQueryFilter,
+  isValidUserId,
+  normalizeCanonicalUserId,
 } from '../config/database.js';
 
 test('Server quote calculates base, multi-hotel room upgrades, vehicle capacity, deduplicated activities, and 5% GST', () => {
@@ -98,7 +101,7 @@ test('Preview-only sample packages block reservation draft creation in productio
           customization: {},
           quote: { adults: 2, children: 0, finalTotal: 100000 },
         }),
-      /preview fixture/i
+      /unavailable for online booking/i
     );
   } finally {
     if (prevMode === undefined) delete process.env.BOOKING_MODE;
@@ -491,6 +494,54 @@ test('Phase 3: Preview test checkout respects BOOKING_MODE=test & ALLOW_PREVIEW_
   }
 });
 
+test('Phase 3 Fix 2: Numeric ID, numeric-string legacy ID, and ObjectId pass BookingQuote validation & ownership isolation', async () => {
+  assert.equal(isValidUserId(1), true);
+  assert.equal(isValidUserId('1'), true);
+  assert.equal(isValidUserId(new mongoose.Types.ObjectId()), true);
+  assert.equal(isValidUserId('not-a-valid-id'), false);
+  assert.equal(isValidUserId(-5), false);
+  assert.equal(isValidUserId('0'), false);
+
+  assert.equal(normalizeCanonicalUserId('1'), 1);
+  assert.equal(normalizeCanonicalUserId(42), 42);
+  const oid = new mongoose.Types.ObjectId();
+  assert.ok(normalizeCanonicalUserId(String(oid)) instanceof mongoose.Types.ObjectId);
+
+  assert.deepEqual(buildUserIdQueryFilter('1'), { $in: [1, '1'] });
+
+  // Validate real Mongoose BookingQuote document validation with numeric, numeric-string, and ObjectId userId
+  for (const uid of [1, '1', oid]) {
+    const doc = new BookingQuote({
+      draftId: `vq_test_${String(uid)}`,
+      userId: normalizeCanonicalUserId(uid),
+      packageKey: 'dubai-01',
+      packageTitle: 'Dubai Highlights Express',
+      destination: 'Dubai',
+      travelDate: '2026-12-31',
+      endDate: '2027-01-03',
+      totalAmount: 102898,
+      expiresAt: new Date(Date.now() + 3600000),
+    });
+    const err = doc.validateSync();
+    assert.equal(err, undefined);
+  }
+
+  // Invalid userId still fails Mongoose validation
+  const badDoc = new BookingQuote({
+    draftId: 'vq_bad',
+    userId: 'invalid-user-id',
+    packageKey: 'dubai-01',
+    packageTitle: 'Dubai Highlights Express',
+    destination: 'Dubai',
+    travelDate: '2026-12-31',
+    endDate: '2027-01-03',
+    totalAmount: 102898,
+    expiresAt: new Date(Date.now() + 3600000),
+  });
+  const badErr = badDoc.validateSync();
+  assert.ok(badErr?.errors?.userId);
+});
+
 test('Phase 3: adminAssignGuide schedules 2-day email and rejects overlapping guide date conflicts', async () => {
   const origFindOne = Booking.findOne;
 
@@ -636,4 +687,52 @@ test('Phase 3: Preview test checkout respects BOOKING_MODE=test & ALLOW_PREVIEW_
     if (prevKey === undefined) delete process.env.RAZORPAY_KEY_ID;
     else process.env.RAZORPAY_KEY_ID = prevKey;
   }
+});
+
+test('Phase 3 Fix 2: Numeric ID, numeric-string legacy ID, and ObjectId pass BookingQuote validation & ownership isolation', async () => {
+  assert.equal(isValidUserId(1), true);
+  assert.equal(isValidUserId('1'), true);
+  assert.equal(isValidUserId(new mongoose.Types.ObjectId()), true);
+  assert.equal(isValidUserId('not-a-valid-id'), false);
+  assert.equal(isValidUserId(-5), false);
+  assert.equal(isValidUserId('0'), false);
+
+  assert.equal(normalizeCanonicalUserId('1'), 1);
+  assert.equal(normalizeCanonicalUserId(42), 42);
+  const oid = new mongoose.Types.ObjectId();
+  assert.ok(normalizeCanonicalUserId(String(oid)) instanceof mongoose.Types.ObjectId);
+
+  assert.deepEqual(buildUserIdQueryFilter('1'), { $in: [1, '1'] });
+
+  // Validate real Mongoose BookingQuote document validation with numeric, numeric-string, and ObjectId userId
+  for (const uid of [1, '1', oid]) {
+    const doc = new BookingQuote({
+      draftId: `vq_test_${String(uid)}`,
+      userId: normalizeCanonicalUserId(uid),
+      packageKey: 'dubai-01',
+      packageTitle: 'Dubai Highlights Express',
+      destination: 'Dubai',
+      travelDate: '2026-12-31',
+      endDate: '2027-01-03',
+      totalAmount: 102898,
+      expiresAt: new Date(Date.now() + 3600000),
+    });
+    const err = doc.validateSync();
+    assert.equal(err, undefined);
+  }
+
+  // Invalid userId still fails Mongoose validation
+  const badDoc = new BookingQuote({
+    draftId: 'vq_bad',
+    userId: 'invalid-user-id',
+    packageKey: 'dubai-01',
+    packageTitle: 'Dubai Highlights Express',
+    destination: 'Dubai',
+    travelDate: '2026-12-31',
+    endDate: '2027-01-03',
+    totalAmount: 102898,
+    expiresAt: new Date(Date.now() + 3600000),
+  });
+  const badErr = badDoc.validateSync();
+  assert.ok(badErr?.errors?.userId);
 });

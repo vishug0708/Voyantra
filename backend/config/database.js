@@ -14,18 +14,43 @@ let connectionPromise = null;
 // Fail fast instead of hanging 10000ms buffering operations when disconnected
 mongoose.set('bufferCommands', false);
 
-const isValidUserId = (v) =>
-  v === null ||
-  v === undefined ||
-  mongoose.Types.ObjectId.isValid(String(v)) ||
-  (typeof v === 'number' && Number.isInteger(v) && v > 0);
+export const isValidUserId = (v) => {
+  if (v === null || v === undefined || v === '') return false;
+  if (typeof v === 'number') return Number.isInteger(v) && v > 0;
+  if (v instanceof mongoose.Types.ObjectId) return true;
+  const s = String(v).trim();
+  if (/^[1-9]\d*$/.test(s)) return true;
+  return mongoose.Types.ObjectId.isValid(s);
+};
+
+export const normalizeCanonicalUserId = (v) => {
+  if (v === null || v === undefined || v === '') return v;
+  if (typeof v === 'number' && Number.isInteger(v) && v > 0) return v;
+  if (v instanceof mongoose.Types.ObjectId) return v;
+  const s = String(v).trim();
+  if (/^[1-9]\d*$/.test(s)) return Number(s);
+  if (mongoose.Types.ObjectId.isValid(s)) return new mongoose.Types.ObjectId(s);
+  return v;
+};
+
+export const buildUserIdQueryFilter = (v) => {
+  if (v === null || v === undefined || v === '') return v;
+  const s = String(v).trim();
+  if (/^[1-9]\d*$/.test(s)) {
+    return { $in: [Number(s), s] };
+  }
+  if (mongoose.Types.ObjectId.isValid(s)) {
+    return { $in: [new mongoose.Types.ObjectId(s), s] };
+  }
+  return v;
+};
 
 const userIdRefField = (required = false) => ({
   type: mongoose.Schema.Types.Mixed,
   ref: 'User',
   required,
   validate: {
-    validator: isValidUserId,
+    validator: (v) => (!required && (v === null || v === undefined)) || isValidUserId(v),
     message: 'Invalid user reference ID.',
   },
 });

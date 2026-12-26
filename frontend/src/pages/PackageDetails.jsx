@@ -520,7 +520,27 @@ const PackageDetails = () => {
 
       navigate(`/booking/traveller-details?draftId=${encodeURIComponent(draft.draftId)}`);
     } catch (err) {
-      toast.error(err?.message || 'Unable to validate quote. Please try again.');
+      if (err?.status === 401 || err?.response?.status === 401) {
+        pendingBookAfterLoginRef.current = true;
+        openLoginModal('login', {
+          stayOnPage: true,
+          onSuccess: () => {
+            if (pendingBookAfterLoginRef.current) {
+              pendingBookAfterLoginRef.current = false;
+              executeProceedToBooking();
+            }
+          },
+        });
+        toast.error('Your session expired. Please log in to continue booking.');
+      } else {
+        const rawMsg = String(err?.message || '');
+        const isTechnical = /mongoose|mongo|cast|validation|sql|econn|network/i.test(rawMsg);
+        toast.error(
+          isTechnical || !rawMsg
+            ? 'Unable to prepare your booking right now. Please try again.'
+            : rawMsg
+        );
+      }
     } finally {
       setIsSubmittingBooking(false);
     }
@@ -817,12 +837,9 @@ const PackageDetails = () => {
               <X size={18} />
             </button>
             <div style={{ padding: 24 }}>
-              <span className="voy-pd-sample-pill" style={{ marginBottom: 10, display: 'inline-block' }}>
-                Preview Planning Draft
-              </span>
               <h2 style={{ fontFamily: 'var(--font-serif)', marginBottom: 8 }}>{packageData.title}</h2>
               <p className="voy-pd-muted-meta" style={{ marginBottom: 16 }}>
-                This itinerary is a preview fixture. Payments and live reservations are disabled until supplier inventory and rates are verified. You can review your customized plan and download the full itinerary.
+                Online checkout is currently unavailable for this itinerary. You can review your customized plan and download the full PDF itinerary.
               </p>
               <div className="voy-pd-review-summary-box">
                 <div><strong>Departure:</strong> {formatCalendarDate(travelDate)}</div>

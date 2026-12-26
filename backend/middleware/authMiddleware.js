@@ -50,6 +50,7 @@ const fetchVerifiedUser = async (userId, sessionId = null) => {
   return {
     ...user,
     id: String(user._id),
+    canonicalId: user._id,
   };
 };
 

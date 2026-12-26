@@ -11,6 +11,8 @@ import mongoose, {
   Refund,
   Review,
   User,
+  buildUserIdQueryFilter,
+  normalizeCanonicalUserId,
 } from '../config/database.js';
 import { AppError } from '../middleware/errorMiddleware.js';
 import {
@@ -252,7 +254,7 @@ const findOwnedBooking = async (userId, bookingIdOrCode, { allowAdmin = false } 
   const raw = String(bookingIdOrCode || '').trim();
   const query = { isActive: true };
   if (!allowAdmin) {
-    query.userId = userId;
+    query.userId = buildUserIdQueryFilter(userId);
   }
 
   if (mongoose.Types.ObjectId.isValid(raw)) {
@@ -275,7 +277,7 @@ const findOwnedBooking = async (userId, bookingIdOrCode, { allowAdmin = false } 
 // ============================================================================
 
 export const saveCheckoutTravellers = async ({ userId, draftId, travellers }) => {
-  const draft = await BookingQuote.findOne({ draftId, userId });
+  const draft = await BookingQuote.findOne({ draftId, userId: buildUserIdQueryFilter(userId) });
   if (!draft) {
     throw new AppError('Booking draft not found or expired.', 404);
   }
@@ -379,7 +381,7 @@ export const uploadCheckoutDocument = async ({
   file,
   metadata = {},
 }) => {
-  const draft = await BookingQuote.findOne({ draftId, userId });
+  const draft = await BookingQuote.findOne({ draftId, userId: buildUserIdQueryFilter(userId) });
   if (!draft) throw new AppError('Booking draft not found or expired.', 404);
 
   const idx = Number(travellerIndex);
@@ -461,7 +463,7 @@ export const uploadCheckoutDocument = async ({
 };
 
 export const removeCheckoutDocument = async ({ userId, draftId, travellerIndex, side }) => {
-  const draft = await BookingQuote.findOne({ draftId, userId });
+  const draft = await BookingQuote.findOne({ draftId, userId: buildUserIdQueryFilter(userId) });
   if (!draft) throw new AppError('Booking draft not found.', 404);
 
   const idx = Number(travellerIndex);
@@ -503,7 +505,7 @@ export const areDraftDocumentsComplete = (draft) => {
 };
 
 export const applyCheckoutCoupon = async ({ userId, draftId, couponCode }) => {
-  const draft = await BookingQuote.findOne({ draftId, userId });
+  const draft = await BookingQuote.findOne({ draftId, userId: buildUserIdQueryFilter(userId) });
   if (!draft) throw new AppError('Booking draft not found.', 404);
 
   const clean = String(couponCode || '').trim().toUpperCase();
@@ -563,7 +565,7 @@ export const acceptCheckoutTerms = async ({ userId, draftId, accepted, policyVer
   if (!accepted) {
     throw new AppError('You must agree to the Voyantra booking terms and cancellation policy.', 400);
   }
-  const draft = await BookingQuote.findOne({ draftId, userId });
+  const draft = await BookingQuote.findOne({ draftId, userId: buildUserIdQueryFilter(userId) });
   if (!draft) throw new AppError('Booking draft not found.', 404);
   if (!draft.travellers?.length) {
     throw new AppError('Complete Traveller Details first.', 400);
@@ -580,7 +582,7 @@ export const acceptCheckoutTerms = async ({ userId, draftId, accepted, policyVer
 };
 
 export const createRazorpayOrderForDraft = async ({ userId, draftId }) => {
-  const draft = await BookingQuote.findOne({ draftId, userId });
+  const draft = await BookingQuote.findOne({ draftId, userId: buildUserIdQueryFilter(userId) });
   if (!draft) throw new AppError('Booking draft not found or expired.', 404);
 
   const { bookingMode, allowPreviewTestCheckout, isLiveRazorpayKey } = getBookingCheckoutConfig();
@@ -672,7 +674,7 @@ export const verifyRazorpayPaymentAndConfirm = async ({
   razorpayPaymentId,
   razorpaySignature,
 }) => {
-  const draft = await BookingQuote.findOne({ draftId, userId });
+  const draft = await BookingQuote.findOne({ draftId, userId: buildUserIdQueryFilter(userId) });
   if (!draft) throw new AppError('Booking draft not found.', 404);
 
   // Idempotency: return existing booking if this paymentId was already captured
@@ -716,10 +718,11 @@ export const verifyRazorpayPaymentAndConfirm = async ({
   const fullAmount = Math.round(Number(draft.totalAmount));
   const lead = draft.travellers?.[0] || {};
 
+  const canonicalUserId = normalizeCanonicalUserId(userId);
   const createdBooking = await Booking.create({
     bookingCode,
     idempotencyKey: razorpayPaymentId,
-    userId,
+    userId: canonicalUserId,
     packageKey: draft.packageKey,
     packageTitleSnapshot: draft.packageTitle,
     packageImageSnapshot: draft.packageImage,
@@ -758,7 +761,7 @@ export const verifyRazorpayPaymentAndConfirm = async ({
 
   await Payment.create({
     bookingId: createdBooking._id,
-    userId,
+    userId: canonicalUserId,
     razorpayOrderId,
     razorpayPaymentId,
     razorpaySignature,
@@ -834,7 +837,7 @@ export const handleRazorpayWebhook = async (rawBody, signature) => {
 };
 
 export const getCheckoutPaymentStatus = async ({ userId, draftId }) => {
-  const draft = await BookingQuote.findOne({ draftId, userId }).lean();
+  const draft = await BookingQuote.findOne({ draftId, userId: buildUserIdQueryFilter(userId) }).lean();
   if (!draft) throw new AppError('Booking draft not found.', 404);
   return {
     draftId: draft.draftId,
@@ -994,7 +997,7 @@ export const generateCustomizedPackageItineraryPdf = async (payload = {}) => {
     }
     if (isSample) {
       doc.moveDown(0.5);
-      doc.fontSize(9).fillColor('#606060').text('Sandbox Test Itinerary — generated dynamically by Voyantra.');
+      doc.fontSize(9).fillColor('#606060').text('Customized itinerary generated dynamically by Voyantra.');
     }
   });
 
@@ -1006,7 +1009,7 @@ export const generateCustomizedPackageItineraryPdf = async (payload = {}) => {
 // ============================================================================
 
 export const getUserBookings = async ({ userId, status = 'all', search = '' }) => {
-  const allDocs = await Booking.find({ userId, isActive: true })
+  const allDocs = await Booking.find({ userId: buildUserIdQueryFilter(userId), isActive: true })
     .sort({ startDate: -1, createdAt: -1 })
     .lean();
 

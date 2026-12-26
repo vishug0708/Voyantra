@@ -3,6 +3,8 @@ import mongoose, {
   Package,
   BookingQuote,
   PackageCustomizationDraft,
+  buildUserIdQueryFilter,
+  normalizeCanonicalUserId,
 } from '../config/database.js';
 
 export const ROOM_CATALOG = {
@@ -281,15 +283,20 @@ export const calculateServerPackageQuote = ({
 };
 
 export const getCustomizationDraft = async (userId, packageKey) => {
-  return PackageCustomizationDraft.findOne({ userId, packageKey }).lean();
+  return PackageCustomizationDraft.findOne({
+    userId: buildUserIdQueryFilter(userId),
+    packageKey,
+  }).lean();
 };
 
 export const upsertCustomizationDraft = async (userId, packageKey, payload) => {
   const { travelDate, adults, children, tripStyle, state } = payload;
+  const canonicalUserId = normalizeCanonicalUserId(userId);
   return PackageCustomizationDraft.findOneAndUpdate(
-    { userId, packageKey },
+    { userId: buildUserIdQueryFilter(userId), packageKey },
     {
       $set: {
+        userId: canonicalUserId,
         travelDate,
         adults: Number(adults || 2),
         children: Number(children || 0),
@@ -339,7 +346,7 @@ export const createBookingDraft = async ({
   if (isSample) {
     if (!allowPreviewTestCheckout) {
       const err = new Error(
-        'This package is a preview fixture. You can review the trip plan and download the itinerary, while live checkout requires verified supplier inventory.'
+        'This package is currently unavailable for online booking.'
       );
       err.statusCode = 400;
       err.isOperational = true;
@@ -355,6 +362,7 @@ export const createBookingDraft = async ({
     }
   }
 
+  const canonicalUserId = normalizeCanonicalUserId(userId);
   const isTestBooking = Boolean(isSample || bookingMode === 'test');
   const draftId = `vq_${crypto.randomBytes(10).toString('hex')}`;
   const endDate = addDaysToLocalDate(travelDate, Math.max(1, Number(durationDays || 1) - 1));
@@ -362,7 +370,7 @@ export const createBookingDraft = async ({
 
   await BookingQuote.create({
     draftId,
-    userId,
+    userId: canonicalUserId,
     packageKey,
     packageTitle,
     destination,
@@ -404,7 +412,10 @@ export const createBookingDraft = async ({
 };
 
 export const getBookingDraftById = async (userId, draftId) => {
-  const doc = await BookingQuote.findOne({ draftId, userId }).lean();
+  const doc = await BookingQuote.findOne({
+    draftId,
+    userId: buildUserIdQueryFilter(userId),
+  }).lean();
   if (!doc) return null;
   return {
     draft_id: doc.draftId,

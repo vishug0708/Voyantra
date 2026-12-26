@@ -44,11 +44,6 @@ const BookingSummary = ({
             <span>/ adult</span>
           </div>
         </div>
-        {packageData.isSample && (
-          <span className="voy-pd-sample-pill">
-            {allowPreviewTestCheckout ? 'Sandbox Test Mode' : 'Preview Plan'}
-          </span>
-        )}
       </div>
 
       <div className="voy-pd-summary-controls">
