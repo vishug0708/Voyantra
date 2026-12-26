@@ -1,4 +1,4 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from './context/AuthContext';
 import Navbar from './pages/components/common/Navbar';
@@ -27,14 +27,15 @@ const InfoPage = ({ title, subtitle }) => (
   </div>
 );
 
-function App() {
+function AppShell() {
+  const { pathname } = useLocation();
+  const isPackageDetailsRoute = /^\/(package-details|packages)\//.test(pathname);
+
   return (
-    <BrowserRouter>
-      <AuthProvider>
-        <div className="app-shell">
-          <Navbar />
-          <main className="app-main">
-            <Routes>
+    <div className="app-shell">
+      {!isPackageDetailsRoute && <Navbar />}
+      <main className="app-main">
+        <Routes>
               <Route path="/" element={<HomePage />} />
               <Route path="/trip-results" element={<TripResults pageTitle="Trip search results" />} />
               <Route path="/package-details/:packageId" element={<PackageDetails />} />
@@ -178,7 +179,7 @@ function App() {
               />
             </Routes>
           </main>
-          <Footer />
+          {!isPackageDetailsRoute && <Footer />}
           <AuthModal />
           <Toaster
             position="top-right"
@@ -192,6 +193,14 @@ function App() {
             }}
           />
         </div>
+  );
+}
+
+function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <AppShell />
       </AuthProvider>
     </BrowserRouter>
   );

@@ -1,8 +1,8 @@
 .voy-pd-page {
   background: #faf9f6;
   color: #171717;
-  min-height: 80vh;
-  padding: calc(var(--nav-height, 76px) + 22px) 0 64px;
+  min-height: 100vh;
+  padding: 22px 0 64px;
 }
 
 .voy-pd-container {
@@ -124,6 +124,7 @@
   gap: 12px;
   margin-bottom: 24px;
   height: 390px;
+  overflow: hidden;
 }
 
 .voy-pd-gallery-main,
@@ -135,6 +136,8 @@
   overflow: hidden;
   background: #e9eceb;
   cursor: pointer;
+  height: 100%;
+  min-height: 0;
 }
 
 .voy-pd-gallery-main img,
@@ -147,9 +150,10 @@
 
 .voy-pd-gallery-side {
   display: grid;
-  grid-template-rows: 1fr 1fr;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
   gap: 12px;
   height: 100%;
+  min-height: 0;
 }
 
 .voy-pd-gallery-more {
@@ -181,13 +185,15 @@
 
 .voy-pd-right-col {
   position: sticky;
-  top: calc(var(--nav-height, 76px) + 16px);
+  top: 16px;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
 }
 
 /* Sticky 5 Tabs */
 .voy-pd-tabs-sticky {
   position: sticky;
-  top: calc(var(--nav-height, 76px));
+  top: 0;
   z-index: 50;
   background: #faf9f6;
   padding: 6px 0 0;

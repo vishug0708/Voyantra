@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
-  ArrowLeft,
-  ChevronRight,
   Clock,
   Download,
   MapPin,
@@ -62,7 +60,6 @@ const PackageDetails = () => {
   const { packageId } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const location = useLocation();
   const { isAuthenticated, openLoginModal } = useAuth();
 
   const todayIso = useMemo(() => getTodayLocalIso(), []);
@@ -457,18 +454,6 @@ const PackageDetails = () => {
     executeProceedToBooking();
   };
 
-  const handleBackNavigation = () => {
-    if (location.state?.fromResults) {
-      navigate(-1);
-      return;
-    }
-    if (window.history.length > 1) {
-      navigate(-1);
-      return;
-    }
-    navigate('/tour-packages');
-  };
-
   if (loading && !resolved) {
     return (
       <div className="voy-pd-page">
@@ -504,34 +489,9 @@ const PackageDetails = () => {
   const { packageData, gallery, overview, hotelStays, itineraryDays, optionalActivities, policies, faqs } =
     resolved;
 
-  const isInternational = packageData.region === 'international';
-  const backToResultsUrl = `/trip-results?destination=${encodeURIComponent(
-    packageData.destination
-  )}&travelDate=${encodeURIComponent(travelDate)}&adults=${adults}&children=${children}&style=${encodeURIComponent(
-    tripStyle
-  )}`;
-
   return (
     <div className="voy-pd-page">
       <div className="voy-pd-container">
-        <div className="voy-pd-top-nav-row">
-          <button type="button" className="voy-pd-back-link" onClick={handleBackNavigation}>
-            <ArrowLeft size={16} /> Back
-          </button>
-
-          <nav className="voy-pd-breadcrumb" aria-label="Breadcrumb">
-            <Link to="/">Home</Link>
-            <ChevronRight size={14} aria-hidden="true" />
-            <Link to="/tour-packages">Tour Packages</Link>
-            <ChevronRight size={14} aria-hidden="true" />
-            <span>{isInternational ? 'International' : 'India'}</span>
-            <ChevronRight size={14} aria-hidden="true" />
-            <Link to={backToResultsUrl}>{packageData.destination}</Link>
-            <ChevronRight size={14} aria-hidden="true" />
-            <span aria-current="page">{packageData.title}</span>
-          </nav>
-        </div>
-
         <header className="voy-pd-header">
           <h1 className="voy-pd-title">{packageData.title}</h1>
           <div className="voy-pd-badges-row">
