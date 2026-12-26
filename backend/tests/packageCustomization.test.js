@@ -11,6 +11,7 @@ import * as bookingService from '../services/bookingService.js';
 import * as homeService from '../services/homeService.js';
 import mongoose, {
   Booking,
+  BookingCounter,
   BookingQuote,
   Destination,
   Package,
@@ -248,6 +249,56 @@ test('Phase 3: uploadCheckoutDocument rejects spoofed executable magic bytes and
   }
 });
 
+test('Phase 3 Booking Reference: Asia/Kolkata midnight reset, concurrent increments, >999 sequence, and safe PDF filenames', async () => {
+  // 18:29:59 UTC is 23:59:59 IST (Dec 26); 18:30:00 UTC is 00:00:00 IST (Dec 27)
+  assert.equal(bookingService.getKolkataDateKey(new Date('2026-12-26T18:29:59Z')), '2026-12/26');
+  assert.equal(bookingService.getKolkataDateKey(new Date('2026-12-26T18:30:00Z')), '2026-12/27');
+
+  assert.equal(
+    bookingService.toSafePdfFilename('VOY-2026-12/26-001', 'receipt'),
+    'VOY-2026-12-26-001-Receipt.pdf'
+  );
+  assert.equal(
+    bookingService.toSafePdfFilename('VOY-2026-12/26-001', 'itinerary'),
+    'VOY-2026-12-26-001-Itinerary.pdf'
+  );
+
+  const origUpdate = BookingCounter.findOneAndUpdate;
+  const seqByDay = new Map();
+  BookingCounter.findOneAndUpdate = (filter) => ({
+    lean: async () => {
+      const next = (seqByDay.get(filter._id) || 0) + 1;
+      seqByDay.set(filter._id, next);
+      return { _id: filter._id, seq: next };
+    },
+  });
+
+  try {
+    const dt = new Date('2026-12-26T10:00:00Z');
+    const [r1, r2, r3] = await Promise.all([
+      bookingService.generateDailyBookingReference(dt),
+      bookingService.generateDailyBookingReference(dt),
+      bookingService.generateDailyBookingReference(dt),
+    ]);
+    assert.deepEqual([r1, r2, r3].sort(), [
+      'VOY-2026-12/26-001',
+      'VOY-2026-12/26-002',
+      'VOY-2026-12/26-003',
+    ]);
+
+    // Sequences beyond 999 must not be truncated
+    seqByDay.set('2026-12/26', 999);
+    const r1000 = await bookingService.generateDailyBookingReference(dt);
+    assert.equal(r1000, 'VOY-2026-12/26-1000');
+
+    // Midnight rollover resets to 001 on new IST day
+    const nextDay = await bookingService.generateDailyBookingReference(new Date('2026-12-26T18:30:00Z'));
+    assert.equal(nextDay, 'VOY-2026-12/27-001');
+  } finally {
+    BookingCounter.findOneAndUpdate = origUpdate;
+  }
+});
+
 test('Phase 3 Sample Docs: ALLOW_SAMPLE_DOCUMENTS=true accepts ordinary JPG/WEBP photo without ID numbers and blocks sample docs in production', async () => {
   const prevMode = process.env.BOOKING_MODE;
   const prevSample = process.env.ALLOW_SAMPLE_DOCUMENTS;
@@ -367,6 +418,7 @@ test('Phase 3: verifyRazorpayPaymentAndConfirm verifies 100% full-payment HMAC s
   const origCreateBooking = Booking.create;
   const origCreatePayment = Payment.create;
   const origFindUser = User.findById;
+  const origCounterUpdate = BookingCounter.findOneAndUpdate;
 
   const draftDoc = {
     _id: 'dq-1',
@@ -420,6 +472,9 @@ test('Phase 3: verifyRazorpayPaymentAndConfirm verifies 100% full-payment HMAC s
     createdBooking = { _id: 'bk-1', ...payload, save: async () => createdBooking };
     return createdBooking;
   };
+  BookingCounter.findOneAndUpdate = () => ({
+    lean: async () => ({ _id: '2026-12/26', seq: 1 }),
+  });
   Payment.create = async (payload) => {
     capturedPayment = { _id: 'pay-1', ...payload };
     return capturedPayment;
@@ -452,7 +507,7 @@ test('Phase 3: verifyRazorpayPaymentAndConfirm verifies 100% full-payment HMAC s
       razorpaySignature: validSig,
     });
     assert.equal(first.status, 'CONFIRMED');
-    assert.match(first.bookingCode, /^VOY-\d{4}-\d{6}$/);
+    assert.match(first.bookingCode, /^VOY-\d{4}-\d{2}\/\d{2}-\d{3,}$/);
 
     const second = await bookingService.verifyRazorpayPaymentAndConfirm({
       userId: 'u-1',
@@ -469,6 +524,7 @@ test('Phase 3: verifyRazorpayPaymentAndConfirm verifies 100% full-payment HMAC s
     Booking.create = origCreateBooking;
     Payment.create = origCreatePayment;
     User.findById = origFindUser;
+    BookingCounter.findOneAndUpdate = origCounterUpdate;
     if (prevSecret === undefined) delete process.env.RAZORPAY_KEY_SECRET;
     else process.env.RAZORPAY_KEY_SECRET = prevSecret;
   }
@@ -713,6 +769,56 @@ test('Phase 3 Fix 3-5: saveCheckoutTravellers accepts canonical dateOfBirth, cal
     assert.equal(res.travellers[1].age, 21);
   } finally {
     BookingQuote.findOne = origFindDraft;
+  }
+});
+
+test('Phase 3 Booking Reference: Asia/Kolkata midnight reset, concurrent increments, >999 sequence, and safe PDF filenames', async () => {
+  // 18:29:59 UTC is 23:59:59 IST (Dec 26); 18:30:00 UTC is 00:00:00 IST (Dec 27)
+  assert.equal(bookingService.getKolkataDateKey(new Date('2026-12-26T18:29:59Z')), '2026-12/26');
+  assert.equal(bookingService.getKolkataDateKey(new Date('2026-12-26T18:30:00Z')), '2026-12/27');
+
+  assert.equal(
+    bookingService.toSafePdfFilename('VOY-2026-12/26-001', 'receipt'),
+    'VOY-2026-12-26-001-Receipt.pdf'
+  );
+  assert.equal(
+    bookingService.toSafePdfFilename('VOY-2026-12/26-001', 'itinerary'),
+    'VOY-2026-12-26-001-Itinerary.pdf'
+  );
+
+  const origUpdate = BookingCounter.findOneAndUpdate;
+  const seqByDay = new Map();
+  BookingCounter.findOneAndUpdate = (filter) => ({
+    lean: async () => {
+      const next = (seqByDay.get(filter._id) || 0) + 1;
+      seqByDay.set(filter._id, next);
+      return { _id: filter._id, seq: next };
+    },
+  });
+
+  try {
+    const dt = new Date('2026-12-26T10:00:00Z');
+    const [r1, r2, r3] = await Promise.all([
+      bookingService.generateDailyBookingReference(dt),
+      bookingService.generateDailyBookingReference(dt),
+      bookingService.generateDailyBookingReference(dt),
+    ]);
+    assert.deepEqual([r1, r2, r3].sort(), [
+      'VOY-2026-12/26-001',
+      'VOY-2026-12/26-002',
+      'VOY-2026-12/26-003',
+    ]);
+
+    // Sequences beyond 999 must not be truncated
+    seqByDay.set('2026-12/26', 999);
+    const r1000 = await bookingService.generateDailyBookingReference(dt);
+    assert.equal(r1000, 'VOY-2026-12/26-1000');
+
+    // Midnight rollover resets to 001 on new IST day
+    const nextDay = await bookingService.generateDailyBookingReference(new Date('2026-12-26T18:30:00Z'));
+    assert.equal(nextDay, 'VOY-2026-12/27-001');
+  } finally {
+    BookingCounter.findOneAndUpdate = origUpdate;
   }
 });
 
@@ -1081,6 +1187,56 @@ test('Phase 3 Fix 3-5: saveCheckoutTravellers accepts canonical dateOfBirth, cal
     assert.equal(res.travellers[1].age, 21);
   } finally {
     BookingQuote.findOne = origFindDraft;
+  }
+});
+
+test('Phase 3 Booking Reference: Asia/Kolkata midnight reset, concurrent increments, >999 sequence, and safe PDF filenames', async () => {
+  // 18:29:59 UTC is 23:59:59 IST (Dec 26); 18:30:00 UTC is 00:00:00 IST (Dec 27)
+  assert.equal(bookingService.getKolkataDateKey(new Date('2026-12-26T18:29:59Z')), '2026-12/26');
+  assert.equal(bookingService.getKolkataDateKey(new Date('2026-12-26T18:30:00Z')), '2026-12/27');
+
+  assert.equal(
+    bookingService.toSafePdfFilename('VOY-2026-12/26-001', 'receipt'),
+    'VOY-2026-12-26-001-Receipt.pdf'
+  );
+  assert.equal(
+    bookingService.toSafePdfFilename('VOY-2026-12/26-001', 'itinerary'),
+    'VOY-2026-12-26-001-Itinerary.pdf'
+  );
+
+  const origUpdate = BookingCounter.findOneAndUpdate;
+  const seqByDay = new Map();
+  BookingCounter.findOneAndUpdate = (filter) => ({
+    lean: async () => {
+      const next = (seqByDay.get(filter._id) || 0) + 1;
+      seqByDay.set(filter._id, next);
+      return { _id: filter._id, seq: next };
+    },
+  });
+
+  try {
+    const dt = new Date('2026-12-26T10:00:00Z');
+    const [r1, r2, r3] = await Promise.all([
+      bookingService.generateDailyBookingReference(dt),
+      bookingService.generateDailyBookingReference(dt),
+      bookingService.generateDailyBookingReference(dt),
+    ]);
+    assert.deepEqual([r1, r2, r3].sort(), [
+      'VOY-2026-12/26-001',
+      'VOY-2026-12/26-002',
+      'VOY-2026-12/26-003',
+    ]);
+
+    // Sequences beyond 999 must not be truncated
+    seqByDay.set('2026-12/26', 999);
+    const r1000 = await bookingService.generateDailyBookingReference(dt);
+    assert.equal(r1000, 'VOY-2026-12/26-1000');
+
+    // Midnight rollover resets to 001 on new IST day
+    const nextDay = await bookingService.generateDailyBookingReference(new Date('2026-12-26T18:30:00Z'));
+    assert.equal(nextDay, 'VOY-2026-12/27-001');
+  } finally {
+    BookingCounter.findOneAndUpdate = origUpdate;
   }
 });
 

@@ -828,6 +828,16 @@ export const Review = mongoose.models.Review || mongoose.model('Review', reviewS
 export const PackageCustomizationDraft =
   mongoose.models.PackageCustomizationDraft ||
   mongoose.model('PackageCustomizationDraft', packageCustomizationDraftSchema);
+const bookingCounterSchema = new mongoose.Schema(
+  {
+    _id: { type: String, required: true }, // Asia/Kolkata date key: YYYY-MM/DD
+    seq: { type: Number, default: 0 },
+  },
+  { timestamps: true, collection: 'bookingCounters' }
+);
+
+export const BookingCounter =
+  mongoose.models.BookingCounter || mongoose.model('BookingCounter', bookingCounterSchema);
 export const BookingQuote =
   mongoose.models.BookingQuote || mongoose.model('BookingQuote', bookingQuoteSchema);
 export const AiPackageDraft =

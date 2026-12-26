@@ -78,11 +78,12 @@ const formatDateRange = (start, end) => {
   if (!start || !end) return '';
   const s = new Date(start);
   const e = new Date(end);
-  const sameMonth = s.getMonth() === e.getMonth() && s.getFullYear() === e.getFullYear();
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return '';
+  const sameMonth = s.getUTCMonth() === e.getUTCMonth() && s.getUTCFullYear() === e.getUTCFullYear();
   if (sameMonth) {
-    return `${String(s.getDate()).padStart(2, '0')}–${String(e.getDate()).padStart(2, '0')} ${e.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}`;
+    return `${String(s.getUTCDate()).padStart(2, '0')}–${String(e.getUTCDate()).padStart(2, '0')} ${e.toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })}`;
   }
-  return `${s.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })} – ${e.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`;
+  return `${s.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })} – ${e.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })}`;
 };
 
 const formatTravellers = (b) => {
@@ -162,13 +163,15 @@ const MyBookings = () => {
 
   const handleDownloadVoucher = async (booking, type = 'receipt') => {
     try {
-      const res = await api.get(`/bookings/${booking.bookingCode}/voucher?type=${type}`, {
+      const bookingRef = encodeURIComponent(booking.id || booking.bookingCode);
+      const safeCode = String(booking.bookingCode || booking.id || 'VOYANTRA').replace(/\//g, '-');
+      const res = await api.get(`/bookings/${bookingRef}/voucher?type=${type}`, {
         responseType: 'blob',
       });
       const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', `VOYANTRA-${booking.bookingCode}-${type}.pdf`);
+      link.setAttribute('download', `${safeCode}-${type === 'itinerary' ? 'Itinerary' : 'Receipt'}.pdf`);
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -413,7 +416,7 @@ const MyBookings = () => {
                       {['confirmed', 'ongoing'].includes(normalizedStatus) && (
                         <>
                           <Link
-                            to={`/my-bookings/${booking.bookingCode}`}
+                            to={`/my-bookings/${encodeURIComponent(booking.id || booking.bookingCode)}`}
                             className="btn-teal booking-action-btn"
                           >
                             <span>View booking</span>

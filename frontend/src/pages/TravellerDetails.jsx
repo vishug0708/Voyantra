@@ -660,16 +660,17 @@ const TravellerDetails = () => {
   };
 
   const handleDownloadPdf = async (type) => {
-    const code = confirmedBooking?.bookingCode;
-    if (!code) return;
+    const bookingRef = confirmedBooking?.id || confirmedBooking?.bookingCode;
+    if (!bookingRef) return;
+    const safeCode = String(confirmedBooking?.bookingCode || bookingRef).replace(/\//g, '-');
     try {
-      const res = await api.get(`/bookings/${encodeURIComponent(code)}/voucher?type=${type}`, {
+      const res = await api.get(`/bookings/${encodeURIComponent(bookingRef)}/voucher?type=${type}`, {
         responseType: 'blob',
       });
       const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
       const a = document.createElement('a');
       a.href = url;
-      a.setAttribute('download', `VOYANTRA-${code}-${type}.pdf`);
+      a.setAttribute('download', `${safeCode}-${type === 'itinerary' ? 'Itinerary' : 'Receipt'}.pdf`);
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -707,61 +708,156 @@ const TravellerDetails = () => {
   }
 
   if (confirmedBooking) {
+    const cb = confirmedBooking.booking || {};
+    const q = cb.pricingBreakdown || draft.quote || {};
+    const baseAmt = cb.baseAmount ?? q.basePackageCost ?? 0;
+    const extraAmt =
+      Number(q.roomUpgradeCost || 0) +
+      Number(q.vehicleUpgradeCost || 0) +
+      Number(q.activitiesCost || 0);
+    const discountAmt = cb.discountAmount ?? q.discountAmount ?? 0;
+    const gstAmt = cb.taxesAmount ?? q.taxesAmount ?? q.gstAmount ?? 0;
+    const totalAmt = confirmedBooking.totalAmount ?? cb.totalAmount ?? q.finalTotal ?? 0;
+    const paymentRef = confirmedBooking.paymentId || cb.razorpayPaymentId || 'Paid in Full';
+    const selectedRooms = Object.entries(
+      cb.hotelSnapshot || draft.customization?.selectedRooms || {}
+    );
+    const addedActivities = Object.values(
+      cb.customization?.selectedActivitiesByDay || draft.customization?.selectedActivitiesByDay || {}
+    )
+      .flat()
+      .filter(Boolean);
+
     return (
       <div className="voy-co-shell">
-        <div className="voy-co-container" style={{ maxWidth: 820 }}>
-          <div className="voy-co-card" style={{ padding: 32 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, color: '#16845b', marginBottom: 12 }}>
-              <CheckCircle2 size={32} />
-              <div>
-                <div style={{ fontSize: '0.82rem', fontWeight: 700, textTransform: 'uppercase' }}>
-                  100% Full Payment Received · Booking Confirmed
+        <div className="voy-co-container" style={{ maxWidth: 960 }}>
+          <div className="voy-conf-card">
+            <div className="voy-conf-confetti" aria-hidden="true" />
+
+            <div className="voy-conf-hero">
+              <div className="voy-conf-check">
+                <CheckCircle2 size={32} />
+              </div>
+              <h1 style={{ fontFamily: 'var(--font-serif)', fontSize: '2rem', color: '#171717', margin: '0 0 6px' }}>
+                Booking Confirmed
+              </h1>
+              <p style={{ color: '#4b5563', fontSize: '0.94rem', margin: 0 }}>
+                A confirmation email with your receipt has been sent to{' '}
+                <strong>{travellers[0]?.email || user?.email || 'your registered email'}</strong>.
+              </p>
+            </div>
+
+            <div className="voy-conf-strip">
+              <div className="voy-conf-strip-item">
+                <span>Booking ID</span>
+                <strong>{confirmedBooking.bookingCode}</strong>
+              </div>
+              <div className="voy-conf-strip-item">
+                <span>Booking Status</span>
+                <strong style={{ color: '#16845b' }}>Confirmed</strong>
+              </div>
+              <div className="voy-conf-strip-item">
+                <span>Payment ID</span>
+                <strong>{paymentRef}</strong>
+              </div>
+              <div className="voy-conf-strip-item">
+                <span>Travel Dates</span>
+                <strong>
+                  {formatCalendarDate(confirmedBooking.travelDate || travelDate)} –{' '}
+                  {formatCalendarDate(confirmedBooking.endDate || returnDate)}
+                </strong>
+              </div>
+            </div>
+
+            <div className="voy-conf-cols">
+              <div className="voy-conf-panel">
+                <h2>Trip &amp; Stay Summary</h2>
+                <div className="voy-conf-kv">
+                  <span>Package</span>
+                  <strong>{confirmedBooking.packageTitle || draft.package_title}</strong>
                 </div>
-                <h1 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.9rem', color: '#171717', margin: 0 }}>
-                  {confirmedBooking.packageTitle || draft.package_title}
-                </h1>
+                <div className="voy-conf-kv">
+                  <span>Destination</span>
+                  <strong>{confirmedBooking.destination || draft.destination}</strong>
+                </div>
+                <div className="voy-conf-kv">
+                  <span>Duration</span>
+                  <strong>{durationDays} Days / {durationNights} Nights</strong>
+                </div>
+                <div className="voy-conf-kv">
+                  <span>Travellers</span>
+                  <strong>{travellers.map((t) => t.fullName).filter(Boolean).join(', ')}</strong>
+                </div>
+                {selectedRooms.length > 0 && (
+                  <div className="voy-conf-kv">
+                    <span>Selected Rooms</span>
+                    <strong>{selectedRooms.map(([k, v]) => `${k}: ${v}`).join(' · ')}</strong>
+                  </div>
+                )}
+                <div className="voy-conf-kv">
+                  <span>Vehicle &amp; Transfers</span>
+                  <strong>{cb.transfersSnapshot || draft.customization?.selectedVehicleId || 'Private AC Vehicle'}</strong>
+                </div>
+                {addedActivities.length > 0 && (
+                  <div className="voy-conf-kv">
+                    <span>Customized Activities</span>
+                    <strong>{addedActivities.map((a) => a.name).join(', ')}</strong>
+                  </div>
+                )}
+                <div className="voy-conf-kv">
+                  <span>Local Guide</span>
+                  <strong>Details will be emailed 2 days before departure</strong>
+                </div>
+              </div>
+
+              <div className="voy-conf-panel">
+                <h2>Payment Breakdown</h2>
+                <div className="voy-conf-kv">
+                  <span>Base Package Amount</span>
+                  <strong>{formatINR(baseAmt)}</strong>
+                </div>
+                {extraAmt > 0 && (
+                  <div className="voy-conf-kv">
+                    <span>Additional Charges</span>
+                    <strong>{formatINR(extraAmt)}</strong>
+                  </div>
+                )}
+                {discountAmt > 0 && (
+                  <div className="voy-conf-kv" style={{ color: '#16845b' }}>
+                    <span>Discounts</span>
+                    <strong>-{formatINR(discountAmt)}</strong>
+                  </div>
+                )}
+                <div className="voy-conf-kv">
+                  <span>GST (5%)</span>
+                  <strong>{formatINR(gstAmt)}</strong>
+                </div>
+                <div className="voy-conf-kv" style={{ fontSize: '1rem', paddingTop: 10 }}>
+                  <strong>Total Paid</strong>
+                  <strong style={{ color: '#00484b' }}>{formatINR(totalAmt)}</strong>
+                </div>
+                <div className="voy-conf-kv">
+                  <span>Payment Status</span>
+                  <strong style={{ color: '#16845b' }}>Paid in Full</strong>
+                </div>
               </div>
             </div>
 
-            <div
-              style={{
-                background: '#eaf7f4',
-                borderRadius: 12,
-                padding: 16,
-                margin: '18px 0',
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
-                gap: 12,
-              }}
-            >
-              <div>
-                <div style={{ fontSize: '0.78rem', color: '#4b5563' }}>Booking Reference</div>
-                <strong style={{ fontSize: '1.1rem', color: '#00484b' }}>{confirmedBooking.bookingCode}</strong>
-              </div>
-              <div>
-                <div style={{ fontSize: '0.78rem', color: '#4b5563' }}>Departure Date</div>
-                <strong>{formatCalendarDate(confirmedBooking.travelDate || travelDate)}</strong>
-              </div>
-              <div>
-                <div style={{ fontSize: '0.78rem', color: '#4b5563' }}>Total Paid (100%)</div>
-                <strong>{formatINR(confirmedBooking.totalAmount || draft.quote?.finalTotal || 0)}</strong>
-              </div>
-            </div>
-
-            <p style={{ fontSize: '0.92rem', color: '#4b5563', marginBottom: 20 }}>
-              A confirmation email with your receipt has been sent to <strong>{travellers[0]?.email || user?.email}</strong>.
-              Your verified local guide details and pickup instructions will be emailed <strong>2 days before departure</strong>.
-            </p>
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+            <div className="voy-conf-actions">
+              <Link to="/my-bookings" className="btn-teal">
+                Go to My Bookings <ArrowRight size={16} />
+              </Link>
               <button type="button" className="btn-outline-teal" onClick={() => handleDownloadPdf('receipt')}>
                 <Download size={16} /> Download Receipt PDF
               </button>
               <button type="button" className="btn-outline-teal" onClick={() => handleDownloadPdf('itinerary')}>
                 <FileText size={16} /> Download Itinerary PDF
               </button>
-              <Link to="/my-bookings" className="btn-teal">
-                Go to My Bookings <ArrowRight size={16} />
+              <Link to="/tour-packages" className="btn-outline-teal">
+                Explore More Packages
+              </Link>
+              <Link to="/contact" className="btn-outline-teal">
+                Contact Support
               </Link>
             </div>
           </div>

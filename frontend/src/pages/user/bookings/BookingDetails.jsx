@@ -3,19 +3,32 @@ import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Calendar,
+  CheckCircle2,
   Clock,
-  Users,
-  Download,
-  Building2,
-  BedDouble,
-  Car,
-  ShieldAlert,
   CreditCard,
+  Download,
+  FileText,
+  Headset,
+  MapPin,
+  ShieldAlert,
+  Users,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../../services/api';
 import Loader from '../../components/common/Loader';
 import './BookingDetails.css';
+
+const formatFmtDate = (d) => {
+  if (!d) return '—';
+  const dt = new Date(d);
+  if (Number.isNaN(dt.getTime())) return '—';
+  return dt.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+};
 
 const BookingDetails = () => {
   const { bookingId } = useParams();
@@ -27,7 +40,7 @@ const BookingDetails = () => {
   useEffect(() => {
     const controller = new AbortController();
     api
-      .get(`/bookings/${bookingId}`, { signal: controller.signal })
+      .get(`/bookings/${encodeURIComponent(bookingId)}`, { signal: controller.signal })
       .then((res) => {
         setError('');
         setBooking(res.data?.data || null);
@@ -42,21 +55,25 @@ const BookingDetails = () => {
     return () => controller.abort();
   }, [bookingId]);
 
-  const handleVoucher = async () => {
+  const handlePdfDownload = async (type = 'receipt') => {
+    if (!booking) return;
     try {
-      const res = await api.get(`/bookings/${booking.bookingCode}/voucher`, {
+      const bookingRef = encodeURIComponent(booking.id || booking.bookingCode);
+      const safeCode = String(booking.bookingCode || booking.id || 'VOYANTRA').replace(/\//g, '-');
+      const res = await api.get(`/bookings/${bookingRef}/voucher?type=${type}`, {
         responseType: 'blob',
       });
       const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', `VOYANTRA-${booking.bookingCode}.pdf`);
+      link.setAttribute('download', `${safeCode}-${type === 'itinerary' ? 'Itinerary' : 'Receipt'}.pdf`);
       document.body.appendChild(link);
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
+      toast.success(type === 'itinerary' ? 'Itinerary PDF downloaded.' : 'Receipt PDF downloaded.');
     } catch (err) {
-      toast.error(err.message || 'Voucher unavailable.');
+      toast.error(err.message || 'Unable to download PDF.');
     }
   };
 
@@ -76,6 +93,22 @@ const BookingDetails = () => {
     );
   }
 
+  const pricing = booking.pricingBreakdown || {};
+  const additionalCharges =
+    Number(pricing.roomUpgradeCost || 0) +
+    Number(pricing.vehicleUpgradeCost || 0) +
+    Number(pricing.activitiesCost || 0);
+  const selectedRooms =
+    booking.hotelSnapshot && typeof booking.hotelSnapshot === 'object'
+      ? Object.entries(booking.hotelSnapshot)
+      : [];
+  const itineraryList =
+    (Array.isArray(booking.itinerarySnapshot) && booking.itinerarySnapshot.length
+      ? booking.itinerarySnapshot
+      : booking.itinerary) || [];
+  const activitiesByDay = booking.customization?.selectedActivitiesByDay || {};
+  const addedActivities = Object.values(activitiesByDay).flat().filter(Boolean);
+
   return (
     <div className="booking-details-page">
       <div className="voyantra-container">
@@ -89,9 +122,13 @@ const BookingDetails = () => {
             <span className="details-code-chip">Booking ID: {booking.bookingCode}</span>
             <h1>{booking.packageTitle}</h1>
             <div className="details-meta-row">
+              {booking.destination && (
+                <span>
+                  <MapPin size={15} /> {booking.destination}
+                </span>
+              )}
               <span>
-                <Calendar size={15} /> {new Date(booking.startDate).toLocaleDateString('en-IN')} –{' '}
-                {new Date(booking.endDate).toLocaleDateString('en-IN')}
+                <Calendar size={15} /> {formatFmtDate(booking.startDate)} – {formatFmtDate(booking.endDate)}
               </span>
               <span>
                 <Clock size={15} /> {booking.durationDays} Days / {booking.durationNights} Nights
@@ -99,115 +136,102 @@ const BookingDetails = () => {
               <span>
                 <Users size={15} /> {booking.adultsCount} Adults
                 {booking.childrenCount > 0 ? `, ${booking.childrenCount} Children` : ''}
-                {booking.infantsCount > 0 ? `, ${booking.infantsCount} Infants` : ''}
               </span>
             </div>
           </div>
 
-          {['confirmed', 'ongoing', 'completed'].includes(booking.status) && (
-            <button type="button" className="btn-teal" onClick={handleVoucher}>
-              <Download size={16} />
-              <span>Download voucher</span>
-            </button>
+          {['confirmed', 'ongoing', 'completed'].includes(String(booking.status || '').toLowerCase()) && (
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <button type="button" className="btn-outline-teal" onClick={() => handlePdfDownload('receipt')}>
+                <Download size={16} />
+                <span>Receipt PDF</span>
+              </button>
+              <button type="button" className="btn-teal" onClick={() => handlePdfDownload('itinerary')}>
+                <FileText size={16} />
+                <span>Itinerary PDF</span>
+              </button>
+            </div>
           )}
         </div>
 
         <div className="details-grid">
           <div className="details-main-col">
-            {/* Travellers */}
             <section className="details-section-card">
-              <h2>Traveller details</h2>
-              {booking.travellers?.length ? (
-                <ul className="details-list">
-                  {booking.travellers.map((t) => (
-                    <li key={t.id}>
-                      <strong>{t.full_name}</strong> ({t.traveller_type}
-                      {t.age ? `, ${t.age} yrs` : ''}) {t.is_lead ? '• Lead Traveller' : ''}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p>
-                  {booking.adultsCount} Adults, {booking.childrenCount} Children,{' '}
-                  {booking.infantsCount} Infants
-                </p>
-              )}
-            </section>
-
-            {/* Stay, Room & Transfers */}
-            <section className="details-section-card">
-              <h2>Stay, transfers &amp; agency</h2>
-              <div className="details-kv-grid">
+              <h2>Trip, Stay &amp; Travellers</h2>
+              <div className="payment-rows">
                 <div>
-                  <Building2 size={16} />
-                  <div>
-                    <span>Travel Agency</span>
-                    <strong>{booking.agencyName || 'Voyantra Verified Partner'}</strong>
-                  </div>
+                  <span>Travellers</span>
+                  <strong>
+                    {(booking.travellers || [])
+                      .map((t) => t.fullName || t.full_name)
+                      .filter(Boolean)
+                      .join(', ') || `${booking.adultsCount} Adults`}
+                  </strong>
                 </div>
                 <div>
-                  <BedDouble size={16} />
-                  <div>
-                    <span>Hotel &amp; Room Type</span>
-                    <strong>
-                      {booking.hotel?.name ? `${booking.hotel.name} — ` : ''}
-                      {booking.roomType || 'Verified Boutique Room'}
-                    </strong>
-                  </div>
+                  <span>Vehicle &amp; Transfers</span>
+                  <strong>
+                    {booking.transfersSnapshot ||
+                      booking.customization?.selectedVehicleId ||
+                      booking.transfers ||
+                      'Included as per package'}
+                  </strong>
                 </div>
-                <div>
-                  <Car size={16} />
+                {selectedRooms.length > 0 && (
                   <div>
-                    <span>Transfers</span>
-                    <strong>{booking.transfers || 'Included as per package'}</strong>
+                    <span>Selected Rooms</span>
+                    <strong>{selectedRooms.map(([k, v]) => `${k}: ${v}`).join(' · ')}</strong>
                   </div>
+                )}
+                {addedActivities.length > 0 && (
+                  <div>
+                    <span>Customized Activities</span>
+                    <strong>{addedActivities.map((a) => a.name).join(', ')}</strong>
+                  </div>
+                )}
+                <div>
+                  <span>Local Guide Assignment</span>
+                  <strong>
+                    {booking.guideDetailsReleased && booking.guideInfo
+                      ? `${booking.guideInfo.guideName} (${booking.guideInfo.guidePhone})`
+                      : 'Guide details will be shared via email 2 days before departure'}
+                  </strong>
                 </div>
               </div>
             </section>
 
-            {/* Itinerary */}
             <section className="details-section-card">
               <h2>Itinerary</h2>
-              {booking.itinerary?.length ? (
+              {itineraryList.length ? (
                 <ol className="details-itinerary-list">
-                  {booking.itinerary.map((day, idx) => (
+                  {itineraryList.map((day, idx) => (
                     <li key={idx}>
                       <strong>
-                        Day {day.day || idx + 1}: {day.title}
+                        Day {day.dayNumber || day.day || idx + 1}: {day.title}
                       </strong>
-                      {day.description && <p>{day.description}</p>}
+                      {(day.description || day.morning) && (
+                        <p>{day.description || `${day.morning || ''} ${day.afternoon || ''}`}</p>
+                      )}
                     </li>
                   ))}
                 </ol>
               ) : (
-                <p>Full day-by-day itinerary is included in your downloadable PDF voucher.</p>
+                <p>Your complete customized itinerary is available via the Itinerary PDF download above.</p>
               )}
             </section>
 
-            {/* Selected Activities */}
-            {booking.items?.length > 0 && (
-              <section className="details-section-card">
-                <h2>Selected activities &amp; add-ons</h2>
-                <ul className="details-list">
-                  {booking.items.map((item) => (
-                    <li key={item.id}>
-                      {item.title} (x{item.quantity}) — ₹{Number(item.total_price).toLocaleString('en-IN')}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
-
-            {/* Cancellation Policy */}
             <section className="details-section-card">
               <h2>
                 <ShieldAlert size={18} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />
-                Cancellation policy
+                Cancellation Policy &amp; Support
               </h2>
               <p>
                 {booking.cancellationPolicy ||
                   'Free cancellation up to 14 days before departure. 25% fee between 7–13 days; 50% fee within 7 days.'}
               </p>
+              <Link to="/contact" className="btn-outline-teal" style={{ marginTop: 12, display: 'inline-flex' }}>
+                <Headset size={15} /> Contact Support
+              </Link>
             </section>
           </div>
 
@@ -215,39 +239,48 @@ const BookingDetails = () => {
             <section className="details-section-card">
               <h2>
                 <CreditCard size={18} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />
-                Payment breakdown
+                Payment Breakdown
               </h2>
               <div className="payment-rows">
                 <div>
                   <span>Base Package</span>
-                  <strong>₹{Number(booking.baseAmount).toLocaleString('en-IN')}</strong>
+                  <strong>₹{Number(booking.baseAmount || 0).toLocaleString('en-IN')}</strong>
                 </div>
-                <div>
-                  <span>Taxes &amp; Fees</span>
-                  <strong>₹{Number(booking.taxesAmount).toLocaleString('en-IN')}</strong>
-                </div>
+                {additionalCharges > 0 && (
+                  <div>
+                    <span>Customizations &amp; Upgrades</span>
+                    <strong>₹{additionalCharges.toLocaleString('en-IN')}</strong>
+                  </div>
+                )}
                 {booking.discountAmount > 0 && (
                   <div>
                     <span>Discount</span>
                     <strong>-₹{Number(booking.discountAmount).toLocaleString('en-IN')}</strong>
                   </div>
                 )}
-                <div className="payment-total-row">
-                  <span>Total Amount</span>
-                  <strong>₹{Number(booking.totalAmount).toLocaleString('en-IN')}</strong>
-                </div>
                 <div>
-                  <span>Booking Status</span>
-                  <strong style={{ textTransform: 'capitalize' }}>
-                    {booking.status.replace('_', ' ')}
-                  </strong>
+                  <span>GST (5%)</span>
+                  <strong>₹{Number(booking.taxesAmount || 0).toLocaleString('en-IN')}</strong>
+                </div>
+                <div className="payment-total-row">
+                  <span>Total Paid</span>
+                  <strong>₹{Number(booking.totalAmount || 0).toLocaleString('en-IN')}</strong>
                 </div>
                 <div>
                   <span>Payment Status</span>
-                  <strong style={{ textTransform: 'capitalize' }}>
-                    {booking.paymentStatus.replace('_', ' ')}
+                  <strong style={{ color: '#16845b', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <CheckCircle2 size={14} />
+                    {String(booking.paymentStatus || 'PAID').toUpperCase() === 'PAID'
+                      ? 'Paid in Full'
+                      : String(booking.paymentStatus || '').replace('_', ' ')}
                   </strong>
                 </div>
+                {booking.razorpayPaymentId && (
+                  <div>
+                    <span>Payment ID</span>
+                    <strong style={{ overflowWrap: 'anywhere' }}>{booking.razorpayPaymentId}</strong>
+                  </div>
+                )}
               </div>
             </section>
           </aside>

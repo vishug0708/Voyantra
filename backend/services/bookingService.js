@@ -1,9 +1,12 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import axios from 'axios';
 import PDFDocument from 'pdfkit';
 import { v2 as cloudinary } from 'cloudinary';
 import mongoose, {
   Booking,
+  BookingCounter,
   BookingQuote,
   LocalGuide,
   Offer,
@@ -248,6 +251,35 @@ export const generateSignedCloudinaryDownloadUrl = ({ publicId, resourceType = '
   });
 };
 
+export const getKolkataDateKey = (date = new Date()) => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  return `${map.year}-${map.month}/${map.day}`;
+};
+
+export const generateDailyBookingReference = async (date = new Date()) => {
+  const dateKey = getKolkataDateKey(date);
+  const counter = await BookingCounter.findOneAndUpdate(
+    { _id: dateKey },
+    { $inc: { seq: 1 } },
+    { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
+  ).lean();
+  const seqNum = Number(counter?.seq || 1);
+  const padded = seqNum >= 1000 ? String(seqNum) : String(seqNum).padStart(3, '0');
+  return `VOY-${dateKey}-${padded}`;
+};
+
+export const toSafePdfFilename = (bookingCode, type = 'receipt') => {
+  const safeCode = String(bookingCode || 'VOY-BOOKING').replace(/[/\\:*?"<>|]/g, '-');
+  const label = type === 'itinerary' ? 'Itinerary' : 'Receipt';
+  return `${safeCode}-${label}.pdf`;
+};
+
 const formatBookingSummary = (doc) => {
   const normalizedStatus = normalizeBookingStatus(doc.status);
   const normalizedPayment = normalizePaymentStatus(doc.paymentStatus);
@@ -277,6 +309,26 @@ const formatBookingSummary = (doc) => {
     currency: doc.currency || 'INR',
     status: normalizedStatus,
     paymentStatus: normalizedPayment,
+    razorpayPaymentId: doc.razorpayPaymentId || null,
+    razorpayOrderId: doc.razorpayOrderId || null,
+    pricingBreakdown: doc.pricingBreakdown || null,
+    couponCode: doc.couponCode || null,
+    travellers: Array.isArray(doc.travellers)
+      ? doc.travellers.map((t) => ({
+          fullName: t.fullName || t.full_name,
+          category: t.category || t.travellerType || 'adult',
+          age: t.age || null,
+          gender: t.gender || null,
+          nationality: t.nationality || null,
+          email: t.email || null,
+          phone: t.phone || t.mobile || null,
+          isLead: Boolean(t.isLead || t.is_lead),
+        }))
+      : [],
+    itinerarySnapshot: Array.isArray(doc.itinerarySnapshot) ? doc.itinerarySnapshot : [],
+    hotelSnapshot: doc.hotelSnapshot || {},
+    transfersSnapshot: doc.transfersSnapshot || null,
+    customization: doc.customization || {},
     isTestBooking: Boolean(doc.isTestBooking),
     bookingMode: doc.bookingMode || 'production',
     guideStatus: doc.guideAssignment?.status || 'UNASSIGNED',
@@ -807,9 +859,7 @@ export const verifyRazorpayPaymentAndConfirm = async ({
   }
 
   const isTestBooking = Boolean(draft.isTestBooking || draft.isSample || bookingMode === 'test');
-  const bookingYear = new Date().getFullYear();
-  const bookingSeq = crypto.randomInt(100000, 999999);
-  const bookingCode = draft.bookingCode || `VOY-${bookingYear}-${bookingSeq}`;
+  const bookingCode = draft.bookingCode || (await generateDailyBookingReference());
   const fullAmount = Math.round(Number(draft.totalAmount));
   const lead = draft.travellers?.[0] || {};
 
@@ -901,12 +951,22 @@ export const verifyRazorpayPaymentAndConfirm = async ({
       .catch(() => {});
   }
 
-  return {
+  const verifiedBooking = {
     bookingCode,
+    id: String(createdBooking._id),
     paymentId: razorpayPaymentId,
     status: 'CONFIRMED',
+    paymentStatus: 'PAID',
     booking: formatBookingSummary(createdBooking),
+    packageTitle: draft.packageTitle,
+    destination: draft.destination,
+    travelDate: draft.travelDate,
+    endDate: draft.endDate,
+    durationDays: draft.durationDays || 4,
+    durationNights: draft.durationNights ?? 3,
+    totalAmount: fullAmount,
   };
+  return verifiedBooking;
 };
 
 export const handleRazorpayWebhook = async (rawBody, signature) => {
@@ -947,9 +1007,37 @@ export const getCheckoutPaymentStatus = async ({ userId, draftId }) => {
 // PDF GENERATION (RECEIPT / INVOICE & CUSTOMIZED ITINERARY — NO PII DOCUMENTS)
 // ============================================================================
 
+const FONT_DIR = path.resolve(process.cwd(), 'node_modules', 'dejavu-fonts-ttf', 'ttf');
+const FONT_REGULAR_PATH = path.join(FONT_DIR, 'DejaVuSans.ttf');
+const FONT_BOLD_PATH = path.join(FONT_DIR, 'DejaVuSans-Bold.ttf');
+const HAS_UNICODE_FONTS = fs.existsSync(FONT_REGULAR_PATH) && fs.existsSync(FONT_BOLD_PATH);
+
+const drawVoyantraPdfHeader = (doc, subtitle = 'Your Journey, Your Way.') => {
+  const regularFont = HAS_UNICODE_FONTS ? 'VoyantraRegular' : 'Helvetica';
+  const boldFont = HAS_UNICODE_FONTS ? 'VoyantraBold' : 'Helvetica-Bold';
+
+  // Compass vector emblem
+  doc.save();
+  doc.circle(64, 58, 15).lineWidth(1.8).strokeColor('#00484B').stroke();
+  doc.polygon([64, 47], [68, 58], [64, 69], [60, 58]).fillColor('#00484B').fill();
+  doc.polygon([64, 47], [68, 58], [64, 58]).fillColor('#D69A18').fill();
+  doc.restore();
+
+  doc.font(boldFont).fontSize(20).fillColor('#00484B').text('VOYANTRA', 88, 45);
+  doc.font(regularFont).fontSize(9.5).fillColor('#606060').text(subtitle, 88, 67);
+  doc.moveTo(48, 86).lineTo(547, 86).lineWidth(1).strokeColor('#E2E5E4').stroke();
+  doc.y = 100;
+  return { regularFont, boldFont };
+};
+
 const buildPdfBuffer = (drawFn) =>
   new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ margin: 48, size: 'A4' });
+    const doc = new PDFDocument({ margin: 48, size: 'A4', bufferPages: true });
+    if (HAS_UNICODE_FONTS) {
+      doc.registerFont('VoyantraRegular', FONT_REGULAR_PATH);
+      doc.registerFont('VoyantraBold', FONT_BOLD_PATH);
+      doc.font('VoyantraRegular');
+    }
     const chunks = [];
     doc.on('data', (c) => chunks.push(c));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
@@ -960,52 +1048,135 @@ const buildPdfBuffer = (drawFn) =>
 
 export const generateBookingVoucherPdf = async ({ userId, bookingIdOrCode, type = 'receipt', allowAdmin = false }) => {
   const b = await findOwnedBooking(userId, bookingIdOrCode, { allowAdmin });
-  const filename = `${b.bookingCode}-${type === 'itinerary' ? 'itinerary' : 'receipt'}.pdf`;
+  const filename = toSafePdfFilename(b.bookingCode, type);
+  const pricing = b.pricingBreakdown || {};
+  const lead = (b.travellers || []).find((t) => t.isLead || t.is_lead) || (b.travellers || [])[0] || {};
+  const additionalCharges =
+    Number(pricing.roomUpgradeCost || 0) +
+    Number(pricing.vehicleUpgradeCost || 0) +
+    Number(pricing.activitiesCost || 0);
+  const fmtDate = (d) =>
+    d
+      ? new Date(d).toLocaleDateString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+          timeZone: 'Asia/Kolkata',
+        })
+      : '—';
 
   const buffer = await buildPdfBuffer((doc) => {
-    doc.fontSize(20).fillColor('#00484B').text('VOYANTRA', { continued: true });
-    doc.fontSize(11).fillColor('#606060').text('   Your Journey, Your Way.');
-    doc.moveDown(0.5);
-    doc.moveTo(48, doc.y).lineTo(547, doc.y).strokeColor('#E2E5E4').stroke();
-    doc.moveDown(1);
+    const { regularFont, boldFont } = drawVoyantraPdfHeader(doc);
 
-    doc.fontSize(16).fillColor('#171717').text(
-      type === 'itinerary' ? 'Customized Travel Itinerary' : 'Booking Receipt & Invoice'
-    );
-    doc.moveDown(0.5);
-    doc.fontSize(10).fillColor('#303030');
-    doc.text(`Booking Reference: ${b.bookingCode}`);
-    doc.text(`Package: ${b.packageTitleSnapshot} (${b.destinationSnapshot || ''})`);
-    doc.text(`Travel Dates: ${new Date(b.startDate).toDateString()} – ${new Date(b.endDate).toDateString()}`);
-    doc.text(`Duration: ${b.durationDays} Days / ${b.durationNights} Nights`);
-    doc.text(`Travellers: ${(b.travellers || []).map((t) => t.fullName).join(', ') || `${b.adultsCount} Adults`}`);
+    doc
+      .font(boldFont)
+      .fontSize(16)
+      .fillColor('#171717')
+      .text(type === 'itinerary' ? 'Customized Travel Itinerary' : 'Official Payment Receipt & Invoice');
+    doc.moveDown(0.3);
+    doc
+      .font(regularFont)
+      .fontSize(9.5)
+      .fillColor('#4B5563')
+      .text(`Booking Reference: ${b.bookingCode}   |   Booking Date: ${fmtDate(b.createdAt || new Date())}`);
+    doc.moveDown(0.8);
+
+    // Summary box
+    const boxY = doc.y;
+    doc.roundedRect(48, boxY, 499, 76, 6).fillAndStroke('#F7FAF9', '#D9E4E2');
+    doc.font(boldFont).fontSize(11).fillColor('#00484B').text(b.packageTitleSnapshot || 'Tour Package', 62, boxY + 12);
+    doc
+      .font(regularFont)
+      .fontSize(9.5)
+      .fillColor('#303030')
+      .text(`Destination: ${b.destinationSnapshot || '—'}   |   Duration: ${b.durationDays} Days / ${b.durationNights} Nights`, 62, boxY + 30)
+      .text(`Travel Dates: ${fmtDate(b.startDate)} – ${fmtDate(b.endDate)}   |   Travellers: ${b.adultsCount} Adults${b.childrenCount > 0 ? `, ${b.childrenCount} Children` : ''}`, 62, boxY + 46);
+    doc.y = boxY + 90;
+
+    // Customer & Traveller list
+    doc.font(boldFont).fontSize(11).fillColor('#00484B').text('Customer & Traveller Details');
+    doc.moveDown(0.25);
+    doc.font(regularFont).fontSize(9.5).fillColor('#303030');
+    if (lead.fullName || lead.email) {
+      doc.text(`Lead Contact: ${lead.fullName || 'Traveller'} (${lead.email || '—'}${lead.phone || lead.mobile ? `, ${lead.phone || lead.mobile}` : ''})`);
+    }
+    (b.travellers || []).forEach((t, idx) => {
+      doc.text(`  ${idx + 1}. ${t.fullName || t.full_name || `Traveller ${idx + 1}`}${t.gender ? ` · ${t.gender}` : ''}${t.nationality ? ` · ${t.nationality}` : ''}`);
+    });
     doc.moveDown(0.8);
 
     if (type !== 'itinerary') {
-      doc.fontSize(12).fillColor('#00484B').text('Payment Summary');
-      doc.fontSize(10).fillColor('#303030');
-      doc.text(`Base Package Amount: ${formatINR(b.baseAmount)}`);
-      doc.text(`Taxes (GST): ${formatINR(b.taxesAmount)}`);
-      if (b.discountAmount > 0) doc.text(`Discount: -${formatINR(b.discountAmount)}`);
-      doc.fontSize(12).text(`Total Paid: ${formatINR(b.totalAmount)} (${normalizePaymentStatus(b.paymentStatus)} — Paid in Full)`);
-      if (b.razorpayPaymentId) doc.fontSize(9).text(`Payment Ref: ${b.razorpayPaymentId}`);
+      doc.font(boldFont).fontSize(11).fillColor('#00484B').text('Itemized Payment Summary');
+      doc.moveDown(0.3);
+
+      const rows = [
+        ['Base Package Amount', formatINR(b.baseAmount)],
+        ...(additionalCharges > 0 ? [['Room, Vehicle & Activity Customizations', formatINR(additionalCharges)]] : []),
+        ...(b.discountAmount > 0 ? [[`Promo Discount${b.couponCode ? ` (${b.couponCode})` : ''}`, `-${formatINR(b.discountAmount)}`]] : []),
+        ['Taxes & GST (5%)', formatINR(b.taxesAmount)],
+      ];
+
+      rows.forEach(([label, val]) => {
+        const y = doc.y;
+        doc.font(regularFont).fontSize(10).fillColor('#303030').text(label, 52, y);
+        doc.font(regularFont).fontSize(10).fillColor('#171717').text(val, 360, y, { width: 180, align: 'right' });
+        doc.moveDown(0.35);
+      });
+
+      doc.moveTo(48, doc.y).lineTo(547, doc.y).strokeColor('#D9E4E2').stroke();
+      doc.moveDown(0.4);
+      const totalY = doc.y;
+      doc.font(boldFont).fontSize(12).fillColor('#00484B').text('Total Paid (Paid in Full)', 52, totalY);
+      doc.font(boldFont).fontSize(12).fillColor('#00484B').text(formatINR(b.totalAmount), 360, totalY, { width: 180, align: 'right' });
+      doc.moveDown(0.8);
+
+      doc.font(regularFont).fontSize(9.5).fillColor('#303030');
+      doc.text(`Payment Status: ${normalizePaymentStatus(b.paymentStatus)} (100% Full Payment)`);
+      if (b.razorpayPaymentId) doc.text(`Transaction Reference: ${b.razorpayPaymentId}`);
+      if (b.razorpayOrderId) doc.text(`Order Reference: ${b.razorpayOrderId}`);
     } else {
-      doc.fontSize(12).fillColor('#00484B').text('Stay & Transfer Summary');
-      doc.fontSize(10).fillColor('#303030');
-      doc.text(`Vehicle: ${b.transfersSnapshot || 'Private AC Vehicle'}`);
-      doc.moveDown(0.5);
+      doc.font(boldFont).fontSize(11).fillColor('#00484B').text('Stay, Meals & Transfer Plan');
+      doc.moveDown(0.25);
+      doc.font(regularFont).fontSize(9.5).fillColor('#303030');
+      doc.text(`Private Vehicle & Airport Transfers: ${b.transfersSnapshot || b.customization?.selectedVehicleId || 'Included as per package'}`);
+      const selectedRooms = b.hotelSnapshot && typeof b.hotelSnapshot === 'object' ? Object.entries(b.hotelSnapshot) : [];
+      if (selectedRooms.length > 0) {
+        selectedRooms.forEach(([stayId, roomId]) => {
+          doc.text(`  • Stay (${stayId}): Room Category — ${roomId}`);
+        });
+      } else {
+        doc.text('  • Accommodation & Daily Breakfast: Included as per confirmed package');
+      }
+      doc.moveDown(0.7);
+
       const itin = Array.isArray(b.itinerarySnapshot) ? b.itinerarySnapshot : [];
       if (itin.length) {
-        doc.fontSize(12).fillColor('#00484B').text('Day-by-Day Itinerary');
-        doc.fontSize(10).fillColor('#303030');
+        doc.font(boldFont).fontSize(11).fillColor('#00484B').text('Day-by-Day Customized Itinerary');
+        doc.moveDown(0.3);
         itin.forEach((d, idx) => {
-          doc.text(`Day ${d.dayNumber || idx + 1}: ${d.title || ''}`);
+          doc.font(boldFont).fontSize(10).fillColor('#171717').text(`Day ${d.dayNumber || idx + 1}: ${d.title || ''}`);
+          doc.font(regularFont).fontSize(9).fillColor('#444444');
+          if (d.morning) doc.text(`  Morning: ${d.morning}`);
+          if (d.afternoon) doc.text(`  Afternoon: ${d.afternoon}`);
+          if (d.evening) doc.text(`  Evening: ${d.evening}`);
+          if (d.overnightStay) doc.text(`  Overnight Stay: ${d.overnightStay}`);
+          doc.moveDown(0.35);
         });
       }
+
+      doc.moveDown(0.4);
+      doc.font(boldFont).fontSize(10).fillColor('#00484B').text('Policies & Support');
+      doc.font(regularFont).fontSize(9).fillColor('#4B5563');
+      doc.text('• Free cancellation up to 14 days before departure; 25% fee (7–13 days); 50% fee within 7 days.');
+      doc.text('• Local guide details and pickup instructions are emailed 2 days prior to departure.');
     }
 
     doc.moveDown(1.5);
-    doc.fontSize(9).fillColor('#606060').text('Support: support@voyantra.in | VOYANTRA Travel Desk');
+    doc.moveTo(48, doc.y).lineTo(547, doc.y).strokeColor('#E2E5E4').stroke();
+    doc.moveDown(0.5);
+    doc.font(regularFont).fontSize(8.5).fillColor('#606060').text(
+      'VOYANTRA Travel Desk · support@voyantra.in · Note: Identity documents are stored securely and omitted from printable PDFs.'
+    );
   });
 
   return { filename, buffer };
@@ -1032,18 +1203,14 @@ export const generateCustomizedPackageItineraryPdf = async (payload = {}) => {
   const filename = `${safeSlug}-customized-itinerary.pdf`;
 
   const buffer = await buildPdfBuffer((doc) => {
-    doc.fontSize(20).fillColor('#00484B').text('VOYANTRA', { continued: true });
-    doc.fontSize(11).fillColor('#606060').text('   Your Journey, Your Way.');
-    doc.moveDown(0.5);
-    doc.moveTo(48, doc.y).lineTo(547, doc.y).strokeColor('#E2E5E4').stroke();
-    doc.moveDown(1);
+    const { regularFont, boldFont } = drawVoyantraPdfHeader(doc);
 
-    doc.fontSize(17).fillColor('#171717').text(packageTitle);
+    doc.font(boldFont).fontSize(17).fillColor('#171717').text(packageTitle);
     if (badge) {
-      doc.fontSize(10).fillColor('#00484B').text(badge);
+      doc.font(regularFont).fontSize(10).fillColor('#00484B').text(badge);
     }
     doc.moveDown(0.4);
-    doc.fontSize(10).fillColor('#303030');
+    doc.font(regularFont).fontSize(10).fillColor('#303030');
     doc.text(`Destination: ${destination}${country ? `, ${country}` : ''}`);
     if (travelDate) doc.text(`Departure Date: ${travelDate}`);
     doc.text(`Travellers: ${adults} Adults${children > 0 ? `, ${children} Children` : ''}`);

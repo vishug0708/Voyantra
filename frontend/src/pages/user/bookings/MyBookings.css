@@ -73,6 +73,13 @@
   border-bottom: 1px solid var(--border);
   margin-bottom: 28px;
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.bookings-tabs-bar::-webkit-scrollbar {
+  display: none;
 }
 
 .bookings-tab-btn {
