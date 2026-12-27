@@ -222,6 +222,11 @@ function validateGeneratedPackages(raw,expected){
    suggestedInclusions:cleanArr(item.suggestedInclusions).length?cleanArr(item.suggestedInclusions):['Accommodation','Breakfast','Local sightseeing'],
    suggestedExclusions:cleanArr(item.suggestedExclusions).length?cleanArr(item.suggestedExclusions):['Flights','Personal expenses'],
    activities:cleanArr(item.activities),
+   highlights:cleanArr(item.highlights),
+   startingCity:String(item.startingCity||'').trim().slice(0,80),
+   endingCity:String(item.endingCity||'').trim().slice(0,80),
+   bestTravelSeason:String(item.bestTravelSeason||'').trim().slice(0,120),
+   seasonalRestrictions:String(item.seasonalRestrictions||'').trim().slice(0,220),
    estimatedPricePerAdult:price,
    currency:'INR',
    imageSearchQuery:String(item.imageSearchQuery||`${expected.destination} ${expected.country}`).trim().slice(0,120)
@@ -251,7 +256,8 @@ async function generateDestinationPackages(input,options={}){
  if(!context.destination||!context.country)throw Error('invalid_destination_context')
  const prompt=[
   `Generate ${count} distinct, realistic travel package summaries in INR for ${context.destination}, ${context.country} (${context.locationType}).`,
-  'Include varied durations (2D/1N to 14D/13N; nights = days - 1) and diverse categories (Budget, Standard, Premium, Luxury, Honeymoon, Family, Adventure, Friends, Solo, Cultural, Nature, Beach, Wildlife, Relaxation, Multi-city).',
+  'Include varied durations (2D/1N to 14D/13N; nights = days - 1) and diverse categories (Budget, Standard, Premium, Luxury, Honeymoon, Couple, Family, Solo, Friends, Group, School, College, Educational, Corporate, Senior Citizen, Adventure, Trekking, Bike Trip, Road Trip, Camping, Backpacking, Photography, Wildlife, Nature, Cultural, Weekend Getaway, Snow Experience).',
+  'For School/College/Educational tours include appropriate supervision & age-appropriate activities. For high-altitude, trekking, or mountain-pass routes (e.g., Ladakh, Spiti, Rohtang, Khardung La), note acclimatization, permits, and seasonal road openings rather than assuming year-round access.',
   'Select only famous, geographically realistic tourist locations and travel distances for this destination; never combine distant cities in short trips and never include Indian attractions for international destinations.',
   'Give each package a unique attraction-specific imageSearchQuery (e.g., "Milford Sound New Zealand", "Auckland Sky Tower", "Mount Fuji Japan", "Interlaken Switzerland").',
   excludeTitles.length?`Do NOT repeat or slightly reword any of these existing titles: ${excludeTitles.join(' | ')}`:'',

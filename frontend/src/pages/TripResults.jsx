@@ -403,6 +403,7 @@ const createInitialFilters = () => ({
   maxPrice: null,
   minNights: null,
   maxNights: null,
+  destinations: [],
   flights: [],
   durations: [],
   starRatings: [],
@@ -515,6 +516,12 @@ const mapApiPackage = (pkg, index) => {
       ...(joined.includes('guide') ? ['Local Guide'] : []),
     ],
     attractions: Array.isArray(pkg.attractions) ? pkg.attractions : [],
+    locations: Array.isArray(pkg.locations) ? pkg.locations : [pkg.destination_name].filter(Boolean),
+    routeLabel:
+      pkg.routeLabel ||
+      (Array.isArray(pkg.locations) && pkg.locations.length > 1
+        ? pkg.locations.slice(0, 4).join(' · ')
+        : ''),
     themes: Array.isArray(pkg.themes) && pkg.themes.length ? pkg.themes : [pkg.trip_style || 'Beachfront'],
     isSample: false,
     isAiGenerated: pkg.source === 'AI_GENERATED',
@@ -727,6 +734,36 @@ const FilterSidebarContent = ({ config, filters, setFilters, onClearAll }) => {
         </div>
       )}
 
+      {/* Destinations (for state/region searches) */}
+      {Array.isArray(config.destinations) && config.destinations.length > 1 && (
+        <div className="voy-filter-group">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <h3>Destination</h3>
+            {filters.destinations?.length > 0 && (
+              <button
+                type="button"
+                className="voy-clear-all-btn"
+                onClick={() => setFilters((prev) => ({ ...prev, destinations: [] }))}
+              >
+                All Destinations
+              </button>
+            )}
+          </div>
+          <div className="voy-checkbox-list">
+            {config.destinations.map((destOpt) => (
+              <label key={destOpt} className="voy-checkbox-item">
+                <input
+                  type="checkbox"
+                  checked={(filters.destinations || []).includes(destOpt)}
+                  onChange={() => toggleArrayValue('destinations', destOpt)}
+                />
+                <span>{destOpt}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Themes */}
       <div className="voy-filter-group">
         <h3>Themes</h3>
@@ -820,10 +857,19 @@ const TripResults = () => {
     if (maxBound <= minBound) {
       maxBound = minBound + step;
     }
+    const destOptions = Array.from(
+      new Set(
+        packages
+          .flatMap((p) => [p.destination, ...(Array.isArray(p.locations) ? p.locations : [])])
+          .map((d) => String(d || '').trim())
+          .filter(Boolean)
+      )
+    ).slice(0, 14);
     return {
       ...filterConfig,
       minPrice: minBound,
       maxPrice: maxBound,
+      destinations: destOptions,
     };
   }, [filterConfig, packages]);
 
@@ -1158,6 +1204,18 @@ const TripResults = () => {
         }
       }
 
+      if (filters.destinations && filters.destinations.length > 0) {
+        const pkgPlaces = new Set(
+          [pkg.destination, ...(Array.isArray(pkg.locations) ? pkg.locations : [])]
+            .map((d) => String(d || '').trim().toLowerCase())
+            .filter(Boolean)
+        );
+        const matchesDest = filters.destinations.some((d) =>
+          pkgPlaces.has(String(d || '').trim().toLowerCase())
+        );
+        if (!matchesDest) return false;
+      }
+
       if (filters.flights && filters.flights.length > 0) {
         const matchesFlight = filters.flights.some((opt) =>
           opt === 'Flights Included' ? pkg.flightIncluded === true : pkg.flightIncluded === false
@@ -1291,7 +1349,7 @@ const TripResults = () => {
   const safePage = Math.min(currentPageParam, totalPages);
   const paginatedPackages = useMemo(() => {
     if (safePage === 1) {
-      return filteredAndSorted.slice(0, Math.min(visibleLimit, 24));
+      return filteredAndSorted.slice(0, visibleLimit);
     }
     const start = (safePage - 1) * PAGE_SIZE;
     return filteredAndSorted.slice(start, start + PAGE_SIZE);
@@ -1770,6 +1828,12 @@ const TripResults = () => {
                             <p className="voy-bali-stay-summary">{pkg.staySummary}</p>
                           )}
 
+                          {pkg.routeLabel && (
+                            <p style={{ fontSize: '0.78rem', color: '#00484b', fontWeight: 500, margin: '2px 0 6px' }}>
+                              {pkg.routeLabel}
+                            </p>
+                          )}
+
                           <p className="voy-result-inclusions">
                             {pkg.inclusions.join(isBali ? ' • ' : ' · ')}
                           </p>
@@ -1840,7 +1904,7 @@ const TripResults = () => {
                   })}
                 </div>
 
-                {safePage === 1 && filteredAndSorted.length > visibleLimit && visibleLimit < 24 && (
+                {safePage === 1 && filteredAndSorted.length > visibleLimit && (
                   <div style={{ display: 'flex', justifyContent: 'center', margin: '20px 0 8px' }}>
                     <button
                       type="button"
@@ -1848,11 +1912,11 @@ const TripResults = () => {
                       onClick={() =>
                         setVisibleLimitState({
                           key: searchVisibleKey,
-                          limit: Math.min(24, filteredAndSorted.length),
+                          limit: Math.min(filteredAndSorted.length, visibleLimit + 12),
                         })
                       }
                     >
-                      Load More Packages ({Math.min(24, filteredAndSorted.length) - visibleLimit} more)
+                      Load More Packages ({Math.min(12, filteredAndSorted.length - visibleLimit)} more)
                     </button>
                   </div>
                 )}

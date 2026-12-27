@@ -868,7 +868,13 @@ const aiGeneratedPackageSchema = new mongoose.Schema(
     normalizedDestination: { type: String, required: true, lowercase: true, trim: true, index: true },
     country: { type: String, required: true, trim: true },
     countryCode: { type: String, uppercase: true, trim: true, default: '' },
+    region: { type: String, default: '', trim: true, index: true },
+    state: { type: String, default: '', trim: true, index: true },
     locationType: { type: String, default: 'city' },
+    canonicalLocationIds: [{ type: String, index: true }],
+    coveredCities: [{ type: String }],
+    startingCity: { type: String, default: '' },
+    endingCity: { type: String, default: '' },
     title: { type: String, required: true, trim: true },
     slug: { type: String, required: true, lowercase: true, trim: true },
     description: { type: String, default: '' },
@@ -878,10 +884,15 @@ const aiGeneratedPackageSchema = new mongoose.Schema(
     themes: [{ type: String }],
     locations: [{ type: String }],
     attractions: [{ type: String }],
+    highlights: [{ type: String }],
+    facilities: [{ type: String }],
+    amenities: [{ type: String }],
     suggestedHotelCategory: { type: Number, default: 3 },
     suggestedInclusions: [{ type: String }],
     suggestedExclusions: [{ type: String }],
     activities: [{ type: String }],
+    bestTravelSeason: { type: String, default: '' },
+    seasonalRestrictions: { type: String, default: '' },
     estimatedPricePerAdult: { type: Number, required: true },
     currency: { type: String, default: 'INR' },
     imageSearchQuery: { type: String, default: '' },
@@ -890,6 +901,8 @@ const aiGeneratedPackageSchema = new mongoose.Schema(
     gallery: [{ type: mongoose.Schema.Types.Mixed }],
     source: { type: String, default: 'AI_GENERATED' },
     isBookable: { type: Boolean, default: false },
+    verificationStatus: { type: String, default: 'ai_draft' },
+    fingerprint: { type: String, default: '', index: true },
     generationVersion: { type: String, default: 'v4.2' },
     generatedAt: { type: Date, default: Date.now },
     expiresAt: { type: Date, required: true, index: true },
@@ -897,6 +910,8 @@ const aiGeneratedPackageSchema = new mongoose.Schema(
   { timestamps: true, collection: 'ai_generated_packages' }
 );
 aiGeneratedPackageSchema.index({ cacheKey: 1, slug: 1 }, { unique: true });
+aiGeneratedPackageSchema.index({ state: 1, isBookable: 1, expiresAt: 1 });
+aiGeneratedPackageSchema.index({ canonicalLocationIds: 1, expiresAt: 1 });
 
 const aiGenerationLockSchema = new mongoose.Schema(
   {

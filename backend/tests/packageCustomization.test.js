@@ -3102,3 +3102,135 @@ test('Phase 4.4: Dynamic 12-24 package targets, semantic deduplication, destinat
     AiGeneratedPackage.find = origAiFind;
   }
 });
+
+test('Phase 1.1: North India destination registry, spelling aliases, state-wise aggregation, city-wise reuse, and mocked generation', async () => {
+  // 1. Verify all required North India searches & spelling variations resolve canonically
+  const expectedResolutions = [
+    ['Himachal Pradesh', 'Himachal Pradesh', 'state'],
+    ['HP', 'Himachal Pradesh', 'state'],
+    ['Shimla', 'Shimla', 'city'],
+    ['Simla', 'Shimla', 'city'],
+    ['Simal', 'Shimla', 'city'],
+    ['Kullu', 'Kullu', 'city'],
+    ['Kulu', 'Kullu', 'city'],
+    ['Manali', 'Manali', 'city'],
+    ['Jibhi', 'Jibhi', 'city'],
+    ['Kasol', 'Kasol', 'city'],
+    ['Spiti Valley', 'Spiti Valley', 'valley'],
+    ['Jammu and Kashmir', 'Jammu & Kashmir', 'state'],
+    ['J&K', 'Jammu & Kashmir', 'state'],
+    ['Srinagar', 'Srinagar', 'city'],
+    ['Gulmarg', 'Gulmarg', 'city'],
+    ['Ladakh', 'Ladakh', 'state'],
+    ['Leh Ladakh', 'Ladakh', 'state'],
+    ['Leh', 'Leh', 'city'],
+    ['Uttarakhand', 'Uttarakhand', 'state'],
+    ['Uttrakhand', 'Uttarakhand', 'state'],
+    ['Rishikesh', 'Rishikesh', 'city'],
+    ['Nainital', 'Nainital', 'city'],
+    ['Mussoori', 'Mussoorie', 'city'],
+    ['Punjab', 'Punjab', 'state'],
+    ['Amritsar', 'Amritsar', 'city'],
+    ['Amrister', 'Amritsar', 'city'],
+    ['Haryana', 'Haryana', 'state'],
+    ['Gurgaon', 'Gurugram', 'city'],
+    ['Chandigarh', 'Chandigarh', 'state'],
+    ['Chandigardh', 'Chandigarh', 'state'],
+    ['Delhi', 'Delhi', 'state'],
+    ['New Delhi', 'Delhi', 'state'],
+    ['Uttar Pradesh', 'Uttar Pradesh', 'state'],
+    ['UP', 'Uttar Pradesh', 'state'],
+    ['Agra', 'Agra', 'city'],
+    ['Varanasi', 'Varanasi', 'city'],
+    ['North India', 'North India', 'region'],
+  ];
+
+  for (const [query, expectedName, expectedType] of expectedResolutions) {
+    const resolved = homeService.resolveNorthIndiaLocation(query);
+    assert.ok(resolved, `Expected North India resolution for "${query}"`);
+    assert.equal(resolved.name, expectedName);
+    assert.equal(resolved.locationType, expectedType);
+  }
+
+  assert.equal(homeService.NORTH_INDIA_STATES.length, 9);
+  assert.equal(homeService.NORTH_INDIA_CIRCUITS.length, 18);
+  assert.ok(homeService.NORTH_INDIA_REGISTRY.length >= 125);
+
+  // 2. State-wise aggregation (>24 packages allowed) & city-wise reuse without unrelated cities
+  const origWorldCount = WorldLocation.estimatedDocumentCount;
+  const origWorldFind = WorldLocation.find;
+  const origDestFind = Destination.find;
+  const origPkgFind = Package.find;
+  const origAiFind = AiGeneratedPackage.find;
+
+  const emptyChain = {
+    sort: () => ({ limit: () => ({ lean: async () => [] }), lean: async () => [] }),
+    limit: () => ({ lean: async () => [] }),
+    lean: async () => [],
+  };
+  WorldLocation.estimatedDocumentCount = async () => 0;
+  WorldLocation.find = () => emptyChain;
+  Destination.find = () => emptyChain;
+  Package.find = () => emptyChain;
+
+  const hpSavedDocs = Array.from({ length: 26 }, (_, i) => ({
+    packageId: `ai-hp-${i + 1}`,
+    title: i < 14 ? `Manali & Solang Escape ${i + 1}` : `Shimla & Kufri Retreat ${i + 1}`,
+    slug: `hp-pkg-${i + 1}`,
+    destination: i < 14 ? 'Manali' : 'Shimla',
+    normalizedDestination: i < 14 ? 'manali' : 'shimla',
+    country: 'India',
+    countryCode: 'IN',
+    region: 'North India',
+    state: 'Himachal Pradesh',
+    canonicalLocationIds: i < 14 ? ['ni-himachal-pradesh-manali'] : ['ni-himachal-pradesh-shimla'],
+    coveredCities: i < 14 ? ['Manali', 'Solang Valley'] : ['Shimla', 'Kufri'],
+    days: 4 + (i % 4),
+    nights: 3 + (i % 4),
+    attractions: i < 14 ? [`Solang ${i + 1}`, `Rohtang ${i + 1}`] : [`Mall Road ${i + 1}`, `Kufri ${i + 1}`],
+    estimatedPricePerAdult: 14000 + i * 1000,
+    themes: ['Family', 'Adventure'],
+    isActive: true,
+  }));
+
+  AiGeneratedPackage.find = (query) => ({
+    sort: () => ({
+      lean: async () => {
+        if (query?.$or?.some((c) => c.state === 'Himachal Pradesh') || query?.region === 'North India') {
+          return hpSavedDocs;
+        }
+        if (
+          query?.$or?.some((c) => c.canonicalLocationIds === 'ni-himachal-pradesh-manali') ||
+          query?.$or?.some((c) => c.normalizedDestination === 'manali')
+        ) {
+          return hpSavedDocs.filter((d) => d.coveredCities.includes('Manali'));
+        }
+        return [];
+      },
+    }),
+  });
+
+  try {
+    const hpRes = await homeService.searchOrGenerateDestinationPackages({ destination: 'Himachal Pradesh' });
+    assert.equal(hpRes.resolvedDestination, 'Himachal Pradesh');
+    assert.equal(hpRes.packages.length, 26); // State search is NOT capped at 24
+
+    const manaliRes = await homeService.searchOrGenerateDestinationPackages({ destination: 'Manali' });
+    assert.equal(manaliRes.resolvedDestination, 'Manali');
+    assert.equal(manaliRes.packages.length, 14);
+    assert.ok(manaliRes.packages.every((p) => p.locations.includes('Manali')));
+
+    const niRes = await homeService.searchOrGenerateDestinationPackages({ destination: 'North India' });
+    assert.equal(niRes.resolvedDestination, 'North India');
+    assert.equal(niRes.packages.length, 26);
+
+    const simlaSuggestions = await homeService.getDestinationSuggestions('Simla');
+    assert.ok(simlaSuggestions.some((s) => s.name === 'Shimla' && s.state === 'Himachal Pradesh'));
+  } finally {
+    WorldLocation.estimatedDocumentCount = origWorldCount;
+    WorldLocation.find = origWorldFind;
+    Destination.find = origDestFind;
+    Package.find = origPkgFind;
+    AiGeneratedPackage.find = origAiFind;
+  }
+});
