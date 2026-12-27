@@ -296,14 +296,79 @@ const isDubaiDestination = (destination) => {
   );
 };
 
+const isAbuDhabiDestination = (destination) => {
+  const key = String(destination || '').trim().toLowerCase();
+  return (
+    key === 'abu dhabi' ||
+    key === 'abu dhabi, uae' ||
+    key === 'abu dhabi uae' ||
+    key === 'abu dhabi, united arab emirates'
+  );
+};
+
+const isFujairahDestination = (destination) => {
+  const key = String(destination || '').trim().toLowerCase();
+  return (
+    key === 'fujairah' ||
+    key === 'fujairah, uae' ||
+    key === 'fujairah uae' ||
+    key === 'fujairah, united arab emirates'
+  );
+};
+
+const isGoaDestination = (destination) => {
+  const key = String(destination || '').trim().toLowerCase();
+  return key === 'goa' || key === 'goa, india' || key === 'goa india';
+};
+
 const isQatarDestination = (destination) => {
   const key = String(destination || '').trim().toLowerCase();
-  return key === 'qatar' || key === 'doha' || key === 'doha, qatar';
+  return key === 'qatar' || key === 'doha' || key === 'doha, qatar' || key === 'doha qatar';
 };
 
 const isBaliDestination = (destination) => {
   const key = String(destination || '').trim().toLowerCase();
-  return key === 'bali' || key === 'bali, indonesia';
+  return key === 'bali' || key === 'bali, indonesia' || key === 'bali indonesia';
+};
+
+const resolveManualPackages = (destination, locationId = '') => {
+  const key = String(destination || '').trim().toLowerCase();
+  const locId = String(locationId || '').trim().toLowerCase();
+  if (isDubaiDestination(key) || locId === 'geo-292223' || locId === 'dest-3') {
+    return DUBAI_REFERENCE_PACKAGES;
+  }
+  if (isAbuDhabiDestination(key)) return ABU_DHABI_REFERENCE_PACKAGES;
+  if (isFujairahDestination(key)) return FUJAIRAH_REFERENCE_PACKAGES;
+  if (isGoaDestination(key)) return GOA_REFERENCE_PACKAGES;
+  if (isQatarDestination(key)) return QATAR_REFERENCE_PACKAGES;
+  if (isBaliDestination(key)) return BALI_REFERENCE_PACKAGES;
+  if (key === 'singapore') return SINGAPORE_REFERENCE_PACKAGES;
+  if (key === 'thailand') return THAILAND_REFERENCE_PACKAGES;
+  if (key === 'vietnam') return VIETNAM_REFERENCE_PACKAGES;
+  return null;
+};
+
+const LOCAL_MANUAL_SUGGESTIONS = [
+  { name: 'Dubai', country: 'UAE', countryCode: 'AE', locationType: 'city', locationId: 'geo-292223' },
+  { name: 'Abu Dhabi', country: 'UAE', countryCode: 'AE', locationType: 'city', locationId: 'manual-abu-dhabi' },
+  { name: 'Fujairah', country: 'UAE', countryCode: 'AE', locationType: 'city', locationId: 'manual-fujairah' },
+  { name: 'Bali', country: 'Indonesia', countryCode: 'ID', locationType: 'city', locationId: 'manual-bali' },
+  { name: 'Goa', country: 'India', countryCode: 'IN', locationType: 'state', locationId: 'manual-goa' },
+  { name: 'Doha', country: 'Qatar', countryCode: 'QA', locationType: 'city', locationId: 'manual-qatar' },
+  { name: 'Singapore', country: 'Singapore', countryCode: 'SG', locationType: 'country', locationId: 'manual-singapore' },
+  { name: 'Thailand', country: 'Thailand', countryCode: 'TH', locationType: 'country', locationId: 'manual-thailand' },
+  { name: 'Vietnam', country: 'Vietnam', countryCode: 'VN', locationType: 'country', locationId: 'manual-vietnam' },
+];
+
+const getLocalManualSuggestions = (query) => {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return LOCAL_MANUAL_SUGGESTIONS;
+  return LOCAL_MANUAL_SUGGESTIONS.filter(
+    (item) =>
+      item.name.toLowerCase().includes(q) ||
+      item.country.toLowerCase().includes(q) ||
+      (q.includes('qatar') && item.country === 'Qatar')
+  );
 };
 
 const resolveDestinationHeroImage = (destination) => {
@@ -776,11 +841,22 @@ const TripResults = () => {
   const resultsTopAnchorRef = useRef(null);
   const modalCardRef = useRef(null);
   const lastTriggerRef = useRef(null);
+  const searchSeqRef = useRef(0);
+  const searchCacheRef = useRef(new Map());
 
   const [editDest, setEditDest] = useState(destination);
   const [editSelectedLoc, setEditSelectedLoc] = useState(null);
-  const [editDestSuggestions, setEditDestSuggestions] = useState([]);
+  const [remoteEditSuggestions, setRemoteEditSuggestions] = useState([]);
   const [editDestOpen, setEditDestOpen] = useState(false);
+
+  const editDestSuggestions = useMemo(() => {
+    const localMatches = getLocalManualSuggestions(editDest);
+    const seen = new Set(localMatches.map((m) => m.name.toLowerCase()));
+    return [
+      ...localMatches,
+      ...remoteEditSuggestions.filter((r) => !seen.has(String(r?.name || '').toLowerCase())),
+    ].slice(0, 10);
+  }, [editDest, remoteEditSuggestions]);
   const [editDate, setEditDate] = useState(travelDate);
   const [editAdults, setEditAdults] = useState(adults);
   const [editChildren, setEditChildren] = useState(children);
@@ -828,65 +904,33 @@ const TripResults = () => {
 
   const fetchResults = useCallback(
     async (signal, showSpinner = false) => {
-      if (showSpinner) setLoading(true);
+      const seq = ++searchSeqRef.current;
       setLoadingPhaseTwo(false);
       setError('');
       const destKey = destination.trim().toLowerCase();
+      const manualList = resolveManualPackages(destKey, locationIdParam);
+      const cacheKey = `${destKey}|${countryParam}|${locationIdParam}|${travelDate}`;
+
+      if (manualList) {
+        setPackages(manualList);
+        setFilters(createInitialFilters());
+        setUsingSampleFixture(true);
+        setGenerationRequired(false);
+        setLoading(false);
+        if (demoMode) return;
+      } else {
+        const cached = searchCacheRef.current.get(cacheKey);
+        if (cached) {
+          setPackages(cached.packages);
+          setUsingSampleFixture(false);
+          setGenerationRequired(cached.generationRequired);
+          setLoading(false);
+        } else if (showSpinner) {
+          setLoading(true);
+        }
+      }
 
       try {
-        const isDubaiQuery =
-          isDubaiDestination(destKey) ||
-          locationIdParam === 'geo-292223' ||
-          locationIdParam === 'dest-3';
-
-        if (demoMode) {
-          if (isDubaiQuery) {
-            setPackages(DUBAI_REFERENCE_PACKAGES);
-            setUsingSampleFixture(true);
-            return;
-          }
-          if (destKey === 'abu dhabi') {
-            setPackages(ABU_DHABI_REFERENCE_PACKAGES);
-            setUsingSampleFixture(true);
-            return;
-          }
-          if (destKey === 'fujairah') {
-            setPackages(FUJAIRAH_REFERENCE_PACKAGES);
-            setUsingSampleFixture(true);
-            return;
-          }
-          if (destKey === 'singapore') {
-            setPackages(SINGAPORE_REFERENCE_PACKAGES);
-            setUsingSampleFixture(true);
-            return;
-          }
-          if (destKey === 'thailand') {
-            setPackages(THAILAND_REFERENCE_PACKAGES);
-            setUsingSampleFixture(true);
-            return;
-          }
-          if (isQatarDestination(destKey)) {
-            setPackages(QATAR_REFERENCE_PACKAGES);
-            setUsingSampleFixture(true);
-            return;
-          }
-          if (isBaliDestination(destKey)) {
-            setPackages(BALI_REFERENCE_PACKAGES);
-            setUsingSampleFixture(true);
-            return;
-          }
-          if (destKey === 'vietnam') {
-            setPackages(VIETNAM_REFERENCE_PACKAGES);
-            setUsingSampleFixture(true);
-            return;
-          }
-          if (destKey === 'goa') {
-            setPackages(GOA_REFERENCE_PACKAGES);
-            setUsingSampleFixture(true);
-            return;
-          }
-        }
-
         const res = await api.get('/trips/search', {
           params: {
             destination,
@@ -898,28 +942,32 @@ const TripResults = () => {
           },
           signal,
         });
+        if (signal?.aborted || seq !== searchSeqRef.current) return;
+
         const rows = (res.data?.data || []).map(mapApiPackage);
         if (res.data?.location?.destination) {
           setResolvedDestName(res.data.location.destination);
         }
-        if (isDubaiQuery) {
-          // Curated records first: preserve any verified non-AI DB packages and restore the 12 curated Dubai packages,
-          // suppressing AI-generated suggestions on Dubai results.
+        if (manualList) {
+          // Curated records first: preserve verified non-AI DB packages and restore all manual packages,
+          // suppressing AI-generated suggestions on these 9 destinations.
           const curatedDbRows = rows.filter((r) => !r.isAiGenerated);
-          const seenTitles = new Set(
-            curatedDbRows.map((r) => String(r.title || '').trim().toLowerCase())
-          );
-          const mergedDubai = [
-            ...curatedDbRows,
-            ...DUBAI_REFERENCE_PACKAGES.filter(
-              (p) => !seenTitles.has(String(p.title || '').trim().toLowerCase())
-            ),
-          ];
-          setPackages(mergedDubai);
-          setFilters(createInitialFilters());
-          setUsingSampleFixture(curatedDbRows.length === 0);
+          if (curatedDbRows.length > 0) {
+            const seenTitles = new Set(
+              curatedDbRows.map((r) => String(r.title || '').trim().toLowerCase())
+            );
+            const mergedManual = [
+              ...curatedDbRows,
+              ...manualList.filter(
+                (p) => !seenTitles.has(String(p.title || '').trim().toLowerCase())
+              ),
+            ];
+            setPackages(mergedManual);
+            setUsingSampleFixture(false);
+          }
           setGenerationRequired(false);
         } else if (rows.length > 0) {
+          searchCacheRef.current.set(cacheKey, { packages: rows, generationRequired: false });
           setPackages(rows);
           setFilters(createInitialFilters());
           setUsingSampleFixture(false);
@@ -934,49 +982,19 @@ const TripResults = () => {
           setUsingSampleFixture(false);
           setGenerationRequired(true);
           setError('We are currently busy planning trips for this destination. Please retry in a moment.');
-        } else if (destKey === 'abu dhabi') {
-          setPackages(ABU_DHABI_REFERENCE_PACKAGES);
-          setUsingSampleFixture(true);
-          setGenerationRequired(false);
-        } else if (destKey === 'fujairah') {
-          setPackages(FUJAIRAH_REFERENCE_PACKAGES);
-          setUsingSampleFixture(true);
-          setGenerationRequired(false);
-        } else if (destKey === 'singapore') {
-          setPackages(SINGAPORE_REFERENCE_PACKAGES);
-          setUsingSampleFixture(true);
-          setGenerationRequired(false);
-        } else if (destKey === 'thailand') {
-          setPackages(THAILAND_REFERENCE_PACKAGES);
-          setUsingSampleFixture(true);
-          setGenerationRequired(false);
-        } else if (isQatarDestination(destKey)) {
-          setPackages(QATAR_REFERENCE_PACKAGES);
-          setUsingSampleFixture(true);
-          setGenerationRequired(false);
-        } else if (isBaliDestination(destKey)) {
-          setPackages(BALI_REFERENCE_PACKAGES);
-          setUsingSampleFixture(true);
-          setGenerationRequired(false);
-        } else if (destKey === 'vietnam') {
-          setPackages(VIETNAM_REFERENCE_PACKAGES);
-          setUsingSampleFixture(true);
-          setGenerationRequired(false);
-        } else if (destKey === 'goa') {
-          setPackages(GOA_REFERENCE_PACKAGES);
-          setUsingSampleFixture(true);
-          setGenerationRequired(false);
         } else {
           setPackages([]);
           setUsingSampleFixture(false);
           setGenerationRequired(Boolean(res.data?.generationRequired ?? true));
         }
       } catch (err) {
-        if (err.name !== 'CanceledError') {
+        if (err.name !== 'CanceledError' && seq === searchSeqRef.current && !manualList) {
           setError(err.message || 'Unable to load trip packages.');
         }
       } finally {
-        setLoading(false);
+        if (seq === searchSeqRef.current) {
+          setLoading(false);
+        }
       }
     },
     [destination, travelDate, countryParam, countryCodeParam, locationTypeParam, locationIdParam, demoMode]
@@ -984,18 +1002,21 @@ const TripResults = () => {
 
   useEffect(() => {
     if (!editModalOpen) return undefined;
+    const trimmed = editDest.trim();
+    if (trimmed.length < 2) return undefined;
+
     const controller = new AbortController();
     const timer = setTimeout(() => {
       api
         .get('/destinations/suggestions', {
-          params: { q: editDest.trim() },
+          params: { q: trimmed },
           signal: controller.signal,
         })
         .then((res) => {
-          setEditDestSuggestions((res.data?.data || []).slice(0, 10));
+          setRemoteEditSuggestions((res.data?.data || []).slice(0, 10));
         })
         .catch(() => {});
-    }, 300);
+    }, 220);
     return () => {
       clearTimeout(timer);
       controller.abort();
@@ -1112,7 +1133,12 @@ const TripResults = () => {
 
     setFilters(createInitialFilters());
     setEditModalOpen(false);
-    setLoading(true);
+    const hasLocalManual = Boolean(
+      resolveManualPackages(editDest.trim(), editSelectedLoc?.locationId || editSelectedLoc?.id)
+    );
+    if (!hasLocalManual) {
+      setLoading(true);
+    }
     setSearchParams(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -1210,8 +1236,8 @@ const TripResults = () => {
     isDubaiDestination(destLower) ||
     locationIdParam === 'geo-292223' ||
     locationIdParam === 'dest-3';
-  const isAbuDhabi = destLower === 'abu dhabi';
-  const isFujairah = destLower === 'fujairah';
+  const isAbuDhabi = isAbuDhabiDestination(destLower);
+  const isFujairah = isFujairahDestination(destLower);
   const isSingapore = destLower === 'singapore';
   const isThailand = destLower === 'thailand';
   const isQatar = isQatarDestination(destLower);

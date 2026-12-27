@@ -3068,28 +3068,31 @@ test('Phase 4.4: Dynamic 12-24 package targets, semantic deduplication, destinat
     assert.equal(res.packages.length, 18);
     assert.ok(elapsedMs < 150, `Expected warm-cache search < 150ms, got ${elapsedMs}ms`);
 
-    // 5. Dubai curated catalogue: suppress AI generation/cache replacement on Dubai searches
-    const dubaiLoc = {
-      locationId: 'geo-292223',
-      name: 'Dubai',
-      normalizedName: 'dubai',
-      country: 'United Arab Emirates',
-      countryCode: 'AE',
-      locationType: 'city',
-      population: 3790000,
-    };
-    WorldLocation.findOne = () => ({
-      sort: () => ({ lean: async () => dubaiLoc }),
-      lean: async () => dubaiLoc,
-    });
-    WorldLocation.find = () => ({
-      sort: () => ({ limit: () => ({ lean: async () => [dubaiLoc] }) }),
-    });
-    const dubaiRes = await homeService.searchOrGenerateDestinationPackages({ destination: 'Dubai, UAE' });
-    assert.equal(dubaiRes.resolvedDestination, 'Dubai');
-    assert.equal(dubaiRes.generationStatus, 'not_needed');
-    assert.equal(dubaiRes.generationRequired, false);
-    assert.equal(dubaiRes.packages.length, 0);
+    // 5. All 9 manual curated destinations bypass AI generation/replacement on backend search
+    const manualTargets = [
+      { query: 'Dubai, UAE', loc: { locationId: 'geo-292223', name: 'Dubai', country: 'United Arab Emirates', countryCode: 'AE', locationType: 'city', population: 3790000 } },
+      { query: 'Abu Dhabi', loc: { locationId: 'geo-292968', name: 'Abu Dhabi', country: 'United Arab Emirates', countryCode: 'AE', locationType: 'city', population: 1500000 } },
+      { query: 'Fujairah', loc: { locationId: 'geo-292878', name: 'Fujairah', country: 'United Arab Emirates', countryCode: 'AE', locationType: 'city', population: 150000 } },
+      { query: 'Bali, Indonesia', loc: { locationId: 'dest-8', name: 'Bali', country: 'Indonesia', countryCode: 'ID', locationType: 'city', population: 4200000 } },
+      { query: 'Goa', loc: { locationId: 'dest-1', name: 'Goa', country: 'India', countryCode: 'IN', locationType: 'state', population: 1500000 } },
+      { query: 'Doha, Qatar', loc: { locationId: 'geo-290030', name: 'Doha', country: 'Qatar', countryCode: 'QA', locationType: 'city', population: 1186000 } },
+      { query: 'Singapore', loc: { locationId: 'geo-1880251', name: 'Singapore', country: 'Singapore', countryCode: 'SG', locationType: 'country', population: 5600000 } },
+      { query: 'Thailand', loc: { locationId: 'geo-1605651', name: 'Thailand', country: 'Thailand', countryCode: 'TH', locationType: 'country', population: 69000000 } },
+      { query: 'Vietnam', loc: { locationId: 'geo-1562822', name: 'Vietnam', country: 'Vietnam', countryCode: 'VN', locationType: 'country', population: 97000000 } },
+    ];
+    for (const target of manualTargets) {
+      WorldLocation.findOne = () => ({
+        sort: () => ({ lean: async () => target.loc }),
+        lean: async () => target.loc,
+      });
+      WorldLocation.find = () => ({
+        sort: () => ({ limit: () => ({ lean: async () => [target.loc] }) }),
+      });
+      const mRes = await homeService.searchOrGenerateDestinationPackages({ destination: target.query });
+      assert.equal(mRes.resolvedDestination, target.loc.name);
+      assert.equal(mRes.generationStatus, 'not_needed');
+      assert.equal(mRes.generationRequired, false);
+    }
   } finally {
     WorldLocation.find = origWorldFind;
     WorldLocation.findOne = origWorldFindOne;

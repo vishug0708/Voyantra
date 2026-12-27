@@ -995,12 +995,28 @@ export const searchOrGenerateDestinationPackages = async ({
     };
   }
 
-  // Curated Dubai catalogue is managed directly; suppress additional AI suggestions on Dubai results
-  // while keeping any existing generated records intact in MongoDB.
-  const isDubaiCuratedTarget =
+  // Bypass Gemini generation, AI cache replacement, minimum count enforcement, and Wikimedia fetching
+  // for the 9 manually curated destinations, keeping any existing AI records intact in MongoDB.
+  const MANUAL_CURATED_KEYS = new Set([
+    'abu dhabi',
+    'bali',
+    'dubai',
+    'fujairah',
+    'goa',
+    'qatar',
+    'doha',
+    'singapore',
+    'thailand',
+    'vietnam',
+  ]);
+  const locNorm = normalizeLocationText(resolvedLoc.name);
+  const rawNorm = normalizeLocationText(cleanDest);
+  const isManualCuratedTarget =
     resolvedLoc.locationId === 'geo-292223' ||
-    normalizeLocationText(resolvedLoc.name) === 'dubai';
-  if (isDubaiCuratedTarget) {
+    resolvedLoc.locationId === 'dest-3' ||
+    MANUAL_CURATED_KEYS.has(locNorm) ||
+    Array.from(MANUAL_CURATED_KEYS).some((k) => rawNorm === k || rawNorm.startsWith(`${k} `));
+  if (isManualCuratedTarget) {
     return {
       packages: catalogPackages,
       source: catalogPackages.length ? 'catalog' : 'curated_reference',
