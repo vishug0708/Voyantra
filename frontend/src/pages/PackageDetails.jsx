@@ -173,10 +173,27 @@ const PackageDetails = () => {
     return () => controller.abort();
   }, [packageId]);
 
-  const resolved = useMemo(
-    () => resolveFullPackageDetails(packageId, { dbPackage, travelDate }),
-    [packageId, dbPackage, travelDate]
-  );
+  const resolved = useMemo(() => {
+    const base = resolveFullPackageDetails(packageId, { dbPackage, travelDate });
+    if (!base) return null;
+    if (Array.isArray(dbPackage?.gallery) && dbPackage.gallery.length > 0) {
+      return {
+        ...base,
+        gallery: dbPackage.gallery.map((g, idx) => ({
+          id: `wm-${idx}`,
+          url: g.url,
+          thumbUrl: g.thumbUrl || g.url,
+          fullscreenUrl: g.fullscreenUrl || g.url,
+          alt: g.alt || base.packageData.title,
+          photographer: g.photographer,
+          license: g.license,
+          licenseUrl: g.licenseUrl,
+          sourcePageUrl: g.sourcePageUrl,
+        })),
+      };
+    }
+    return base;
+  }, [packageId, dbPackage, travelDate]);
 
   // Merge Phase 2 Gemini AI details when available, preferring verified content over generated text
   const mergedResolved = useMemo(() => {
@@ -627,10 +644,12 @@ const PackageDetails = () => {
             <span className="voy-pd-badge is-duration">
               <Clock size={13} /> {packageData.durationDays} Days / {packageData.actualNights} Nights
             </span>
-            <span className="voy-pd-badge is-rating">
-              <Star size={13} fill="currentColor" /> {Number(packageData.rating || 4.8).toFixed(1)}{' '}
-              ({packageData.reviewsCount || 84} reviews)
-            </span>
+            {!isAiSuggestedPkg && (
+              <span className="voy-pd-badge is-rating">
+                <Star size={13} fill="currentColor" /> {Number(packageData.rating || 4.8).toFixed(1)}{' '}
+                ({packageData.reviewsCount || 84} reviews)
+              </span>
+            )}
             <span className="voy-pd-badge">
               <MapPin size={13} /> {packageData.destination}, {packageData.country}
             </span>
@@ -641,6 +660,26 @@ const PackageDetails = () => {
         </header>
 
         <PackageGallery gallery={gallery} title={packageData.title} />
+        {gallery?.[0]?.photographer && (
+          <p style={{ fontSize: '0.74rem', color: '#606060', margin: '6px 0 14px', textAlign: 'right' }}>
+            Photo by {gallery[0].photographer} ·{' '}
+            {gallery[0].licenseUrl ? (
+              <a href={gallery[0].licenseUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#00484b' }}>
+                {gallery[0].license}
+              </a>
+            ) : (
+              gallery[0].license
+            )}
+            {gallery[0].sourcePageUrl && (
+              <>
+                {' '}·{' '}
+                <a href={gallery[0].sourcePageUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#00484b' }}>
+                  Wikimedia Commons
+                </a>
+              </>
+            )}
+          </p>
+        )}
 
         <div className="voy-pd-main-grid">
           <div className="voy-pd-left-col">

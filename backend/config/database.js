@@ -888,6 +888,8 @@ const aiGeneratedPackageSchema = new mongoose.Schema(
     currency: { type: String, default: 'INR' },
     imageSearchQuery: { type: String, default: '' },
     imageUrl: { type: String, default: null },
+    imageMeta: { type: mongoose.Schema.Types.Mixed, default: null },
+    gallery: [{ type: mongoose.Schema.Types.Mixed }],
     source: { type: String, default: 'AI_GENERATED' },
     isBookable: { type: Boolean, default: false },
     generationVersion: { type: String, default: 'v4.2' },
@@ -917,6 +919,20 @@ const aiDailyQuotaSchema = new mongoose.Schema(
   },
   { timestamps: true, collection: 'ai_daily_quotas' }
 );
+
+const wikimediaImageCacheSchema = new mongoose.Schema(
+  {
+    _id: { type: String, required: true }, // normalized query
+    query: { type: String, required: true },
+    images: [{ type: mongoose.Schema.Types.Mixed }],
+    expiresAt: { type: Date, required: true, index: true },
+  },
+  { timestamps: true, collection: 'wikimedia_image_cache' }
+);
+
+export const WikimediaImageCache =
+  mongoose.models.WikimediaImageCache ||
+  mongoose.model('WikimediaImageCache', wikimediaImageCacheSchema);
 
 export const AiGeneratedPackage =
   mongoose.models.AiGeneratedPackage ||

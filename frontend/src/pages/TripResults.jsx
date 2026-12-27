@@ -324,8 +324,8 @@ const getConfigForDestination = (destination) => {
 };
 
 const createInitialFilters = () => ({
-  minPrice: 0,
-  maxPrice: Number.MAX_SAFE_INTEGER,
+  minPrice: null,
+  maxPrice: null,
   minNights: null,
   maxNights: null,
   flights: [],
@@ -460,9 +460,11 @@ const FilterSidebarContent = ({ config, filters, setFilters, onClearAll }) => {
     });
   };
 
+  const effectiveMinPrice = filters.minPrice ?? config.minPrice;
+  const effectiveMaxPrice = filters.maxPrice ?? config.maxPrice;
   const span = Math.max(1, config.maxPrice - config.minPrice);
-  const minPercent = ((filters.minPrice - config.minPrice) / span) * 100;
-  const maxPercent = ((filters.maxPrice - config.minPrice) / span) * 100;
+  const minPercent = Math.max(0, Math.min(100, ((effectiveMinPrice - config.minPrice) / span) * 100));
+  const maxPercent = Math.max(0, Math.min(100, ((effectiveMaxPrice - config.minPrice) / span) * 100));
 
   return (
     <div>
@@ -477,8 +479,8 @@ const FilterSidebarContent = ({ config, filters, setFilters, onClearAll }) => {
       <div className="voy-filter-group">
         <h3>Price Range (per person)</h3>
         <div className="voy-price-values">
-          <span>₹{filters.minPrice.toLocaleString('en-IN')}</span>
-          <span>₹{filters.maxPrice.toLocaleString('en-IN')}</span>
+          <span>₹{effectiveMinPrice.toLocaleString('en-IN')}</span>
+          <span>₹{effectiveMaxPrice.toLocaleString('en-IN')}</span>
         </div>
         <div className="voy-dual-slider">
           <div className="voy-slider-track" />
@@ -491,11 +493,11 @@ const FilterSidebarContent = ({ config, filters, setFilters, onClearAll }) => {
             min={config.minPrice}
             max={config.maxPrice}
             step={config.step}
-            value={filters.minPrice}
+            value={effectiveMinPrice}
             aria-label="Minimum price per person"
             className="voy-range-input"
             onChange={(e) => {
-              const val = Math.min(Number(e.target.value), filters.maxPrice - config.step);
+              const val = Math.min(Number(e.target.value), effectiveMaxPrice - config.step);
               setFilters((p) => ({ ...p, minPrice: val }));
             }}
           />
@@ -504,11 +506,11 @@ const FilterSidebarContent = ({ config, filters, setFilters, onClearAll }) => {
             min={config.minPrice}
             max={config.maxPrice}
             step={config.step}
-            value={filters.maxPrice}
+            value={effectiveMaxPrice}
             aria-label="Maximum price per person"
             className="voy-range-input"
             onChange={(e) => {
-              const val = Math.max(Number(e.target.value), filters.minPrice + config.step);
+              const val = Math.max(Number(e.target.value), effectiveMinPrice + config.step);
               setFilters((p) => ({ ...p, maxPrice: val }));
             }}
           />
@@ -734,11 +736,19 @@ const TripResults = () => {
 
   const dynamicFilterConfig = useMemo(() => {
     const pkgPrices = packages.map((p) => Number(p.pricePerPerson || 0)).filter((n) => n > 0);
-    const highestPrice = pkgPrices.length ? Math.max(...pkgPrices, filterConfig.maxPrice || 80000) : filterConfig.maxPrice || 80000;
+    if (pkgPrices.length === 0) {
+      return filterConfig;
+    }
+    const step = filterConfig.step || 1000;
+    const minBound = Math.max(0, Math.floor(Math.min(...pkgPrices) / step) * step);
+    let maxBound = Math.ceil(Math.max(...pkgPrices) / step) * step;
+    if (maxBound <= minBound) {
+      maxBound = minBound + step;
+    }
     return {
       ...filterConfig,
-      minPrice: 0,
-      maxPrice: Math.ceil(highestPrice / 1000) * 1000,
+      minPrice: minBound,
+      maxPrice: maxBound,
     };
   }, [filterConfig, packages]);
 
@@ -1081,10 +1091,10 @@ const TripResults = () => {
 
   const filteredAndSorted = useMemo(() => {
     const filtered = packages.filter((pkg) => {
-      if (
-        pkg.pricePerPerson < filters.minPrice ||
-        (Number.isFinite(filters.maxPrice) && pkg.pricePerPerson > filters.maxPrice)
-      ) {
+      if (filters.minPrice !== null && pkg.pricePerPerson < filters.minPrice) {
+        return false;
+      }
+      if (filters.maxPrice !== null && pkg.pricePerPerson > filters.maxPrice) {
         return false;
       }
 

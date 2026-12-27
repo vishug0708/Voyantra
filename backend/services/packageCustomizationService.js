@@ -154,6 +154,8 @@ export const fetchDatabasePackageByIdOrSlug = async (packageId) => {
       base_price: aiPkg.estimatedPricePerAdult,
       currency: 'INR',
       hero_image: aiPkg.imageUrl,
+      imageMeta: aiPkg.imageMeta || null,
+      gallery: Array.isArray(aiPkg.gallery) ? aiPkg.gallery : [],
       inclusions: (aiPkg.suggestedInclusions || []).map((label) => ({ label, isIncluded: true })),
       exclusions: aiPkg.suggestedExclusions || [],
       attractions: aiPkg.attractions || [],

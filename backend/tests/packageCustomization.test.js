@@ -20,6 +20,7 @@ import mongoose, {
   Package,
   Payment,
   User,
+  WikimediaImageCache,
   WorldLocation,
   buildUserIdQueryFilter,
   isValidUserId,
@@ -698,6 +699,136 @@ test('Phase 4.2: Automatic AI package generation, caching, lock deduplication, r
     AiGenerationLock.findOneAndUpdate = origLockUpdate;
     AiGenerationLock.updateOne = origLockUpOne;
     AiDailyQuota.findOneAndUpdate = origQuotaUpdate;
+  }
+});
+
+test('Phase 4.3: Wikimedia Commons API filtering, deduplication, attribution, and dry-run image repair', async () => {
+  const origCacheFindById = WikimediaImageCache.findById;
+  const origCacheUpdate = WikimediaImageCache.findOneAndUpdate;
+  const origAiFind = AiGeneratedPackage.find;
+  const origAiBulk = AiGeneratedPackage.bulkWrite;
+
+  WikimediaImageCache.findById = () => ({ lean: async () => null });
+  WikimediaImageCache.findOneAndUpdate = async () => ({});
+
+  const mockWikimediaFetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      query: {
+        pages: {
+          101: {
+            pageid: 101,
+            title: 'File:Mount_Fuji_at_dawn.jpg',
+            imageinfo: [
+              {
+                url: 'https://upload.wikimedia.org/wikipedia/commons/a/a1/Mount_Fuji_at_dawn.jpg',
+                thumburl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Mount_Fuji_at_dawn.jpg/1920px-Mount_Fuji_at_dawn.jpg',
+                width: 3000,
+                height: 2000,
+                mime: 'image/jpeg',
+                sha1: 'sha1_fuji_101',
+                descriptionurl: 'https://commons.wikimedia.org/wiki/File:Mount_Fuji_at_dawn.jpg',
+                extmetadata: {
+                  Artist: { value: '<a href="https://commons.wikimedia.org">Kenji Sato</a>' },
+                  LicenseShortName: { value: 'CC BY-SA 4.0' },
+                  LicenseUrl: { value: 'https://creativecommons.org/licenses/by-sa/4.0' },
+                },
+              },
+            ],
+          },
+          102: {
+            pageid: 102,
+            title: 'File:Japan_locator_map.png',
+            imageinfo: [
+              {
+                url: 'https://upload.wikimedia.org/wikipedia/commons/b/b2/Japan_locator_map.png',
+                width: 2000,
+                height: 1500,
+                mime: 'image/png',
+                sha1: 'sha1_map_102',
+                extmetadata: { LicenseShortName: { value: 'CC BY 4.0' } },
+              },
+            ],
+          },
+          103: {
+            pageid: 103,
+            title: 'File:Tokyo_portrait_lowres.jpg',
+            imageinfo: [
+              {
+                url: 'https://upload.wikimedia.org/wikipedia/commons/c/c3/Tokyo_portrait_lowres.jpg',
+                width: 600,
+                height: 900,
+                mime: 'image/jpeg',
+                sha1: 'sha1_low_103',
+                extmetadata: { LicenseShortName: { value: 'CC0' } },
+              },
+            ],
+          },
+          104: {
+            pageid: 104,
+            title: 'File:Mount_Fuji_duplicate_sha1.jpg',
+            imageinfo: [
+              {
+                url: 'https://upload.wikimedia.org/wikipedia/commons/d/d4/Mount_Fuji_dup.jpg',
+                width: 2400,
+                height: 1600,
+                mime: 'image/jpeg',
+                sha1: 'sha1_fuji_101', // duplicate sha1 should be skipped
+                extmetadata: { LicenseShortName: { value: 'CC BY 4.0' } },
+              },
+            ],
+          },
+        },
+      },
+    }),
+  });
+
+  try {
+    const imgs = await homeService.searchWikimediaImages('Mount Fuji Japan', {
+      fetchImpl: mockWikimediaFetch,
+    });
+    assert.equal(imgs.length, 1);
+    assert.equal(imgs[0].pageId, 101);
+    assert.equal(imgs[0].photographer, 'Kenji Sato');
+    assert.equal(imgs[0].license, 'CC BY-SA 4.0');
+    assert.ok(imgs[0].cardUrl.includes('1280px-'));
+    assert.ok(imgs[0].galleryUrl.includes('1920px-'));
+
+    // Test dry-run repair on generic placeholder package
+    let bulkCalled = false;
+    AiGeneratedPackage.find = () => ({
+      sort: () => ({
+        lean: async () => [
+          {
+            packageId: 'ai-japan-1',
+            destination: 'Japan',
+            country: 'Japan',
+            imageSearchQuery: 'Mount Fuji Japan',
+            attractions: ['Mount Fuji'],
+            imageUrl: '/images/voyantra/heroes/tour-packages.webp',
+            gallery: [],
+          },
+        ],
+      }),
+    });
+    AiGeneratedPackage.bulkWrite = async () => {
+      bulkCalled = true;
+      return { ok: 1 };
+    };
+
+    const dryRes = await homeService.repairAiPackageImages({
+      dryRun: true,
+      fetchImpl: mockWikimediaFetch,
+    });
+    assert.equal(dryRes.repairedCount, 1);
+    assert.equal(bulkCalled, false);
+    assert.ok(dryRes.samples[0].nextUrl.includes('Mount_Fuji_at_dawn.jpg'));
+  } finally {
+    WikimediaImageCache.findById = origCacheFindById;
+    WikimediaImageCache.findOneAndUpdate = origCacheUpdate;
+    AiGeneratedPackage.find = origAiFind;
+    AiGeneratedPackage.bulkWrite = origAiBulk;
   }
 });
 
@@ -1622,6 +1753,136 @@ test('Phase 4.2: Automatic AI package generation, caching, lock deduplication, r
   }
 });
 
+test('Phase 4.3: Wikimedia Commons API filtering, deduplication, attribution, and dry-run image repair', async () => {
+  const origCacheFindById = WikimediaImageCache.findById;
+  const origCacheUpdate = WikimediaImageCache.findOneAndUpdate;
+  const origAiFind = AiGeneratedPackage.find;
+  const origAiBulk = AiGeneratedPackage.bulkWrite;
+
+  WikimediaImageCache.findById = () => ({ lean: async () => null });
+  WikimediaImageCache.findOneAndUpdate = async () => ({});
+
+  const mockWikimediaFetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      query: {
+        pages: {
+          101: {
+            pageid: 101,
+            title: 'File:Mount_Fuji_at_dawn.jpg',
+            imageinfo: [
+              {
+                url: 'https://upload.wikimedia.org/wikipedia/commons/a/a1/Mount_Fuji_at_dawn.jpg',
+                thumburl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Mount_Fuji_at_dawn.jpg/1920px-Mount_Fuji_at_dawn.jpg',
+                width: 3000,
+                height: 2000,
+                mime: 'image/jpeg',
+                sha1: 'sha1_fuji_101',
+                descriptionurl: 'https://commons.wikimedia.org/wiki/File:Mount_Fuji_at_dawn.jpg',
+                extmetadata: {
+                  Artist: { value: '<a href="https://commons.wikimedia.org">Kenji Sato</a>' },
+                  LicenseShortName: { value: 'CC BY-SA 4.0' },
+                  LicenseUrl: { value: 'https://creativecommons.org/licenses/by-sa/4.0' },
+                },
+              },
+            ],
+          },
+          102: {
+            pageid: 102,
+            title: 'File:Japan_locator_map.png',
+            imageinfo: [
+              {
+                url: 'https://upload.wikimedia.org/wikipedia/commons/b/b2/Japan_locator_map.png',
+                width: 2000,
+                height: 1500,
+                mime: 'image/png',
+                sha1: 'sha1_map_102',
+                extmetadata: { LicenseShortName: { value: 'CC BY 4.0' } },
+              },
+            ],
+          },
+          103: {
+            pageid: 103,
+            title: 'File:Tokyo_portrait_lowres.jpg',
+            imageinfo: [
+              {
+                url: 'https://upload.wikimedia.org/wikipedia/commons/c/c3/Tokyo_portrait_lowres.jpg',
+                width: 600,
+                height: 900,
+                mime: 'image/jpeg',
+                sha1: 'sha1_low_103',
+                extmetadata: { LicenseShortName: { value: 'CC0' } },
+              },
+            ],
+          },
+          104: {
+            pageid: 104,
+            title: 'File:Mount_Fuji_duplicate_sha1.jpg',
+            imageinfo: [
+              {
+                url: 'https://upload.wikimedia.org/wikipedia/commons/d/d4/Mount_Fuji_dup.jpg',
+                width: 2400,
+                height: 1600,
+                mime: 'image/jpeg',
+                sha1: 'sha1_fuji_101', // duplicate sha1 should be skipped
+                extmetadata: { LicenseShortName: { value: 'CC BY 4.0' } },
+              },
+            ],
+          },
+        },
+      },
+    }),
+  });
+
+  try {
+    const imgs = await homeService.searchWikimediaImages('Mount Fuji Japan', {
+      fetchImpl: mockWikimediaFetch,
+    });
+    assert.equal(imgs.length, 1);
+    assert.equal(imgs[0].pageId, 101);
+    assert.equal(imgs[0].photographer, 'Kenji Sato');
+    assert.equal(imgs[0].license, 'CC BY-SA 4.0');
+    assert.ok(imgs[0].cardUrl.includes('1280px-'));
+    assert.ok(imgs[0].galleryUrl.includes('1920px-'));
+
+    // Test dry-run repair on generic placeholder package
+    let bulkCalled = false;
+    AiGeneratedPackage.find = () => ({
+      sort: () => ({
+        lean: async () => [
+          {
+            packageId: 'ai-japan-1',
+            destination: 'Japan',
+            country: 'Japan',
+            imageSearchQuery: 'Mount Fuji Japan',
+            attractions: ['Mount Fuji'],
+            imageUrl: '/images/voyantra/heroes/tour-packages.webp',
+            gallery: [],
+          },
+        ],
+      }),
+    });
+    AiGeneratedPackage.bulkWrite = async () => {
+      bulkCalled = true;
+      return { ok: 1 };
+    };
+
+    const dryRes = await homeService.repairAiPackageImages({
+      dryRun: true,
+      fetchImpl: mockWikimediaFetch,
+    });
+    assert.equal(dryRes.repairedCount, 1);
+    assert.equal(bulkCalled, false);
+    assert.ok(dryRes.samples[0].nextUrl.includes('Mount_Fuji_at_dawn.jpg'));
+  } finally {
+    WikimediaImageCache.findById = origCacheFindById;
+    WikimediaImageCache.findOneAndUpdate = origCacheUpdate;
+    AiGeneratedPackage.find = origAiFind;
+    AiGeneratedPackage.bulkWrite = origAiBulk;
+  }
+});
+
 test('Phase 3 Sample Docs: ALLOW_SAMPLE_DOCUMENTS=true accepts ordinary JPG/WEBP photo without ID numbers and blocks sample docs in production', async () => {
   const prevMode = process.env.BOOKING_MODE;
   const prevSample = process.env.ALLOW_SAMPLE_DOCUMENTS;
@@ -2435,6 +2696,136 @@ test('Phase 4.2: Automatic AI package generation, caching, lock deduplication, r
     AiGenerationLock.findOneAndUpdate = origLockUpdate;
     AiGenerationLock.updateOne = origLockUpOne;
     AiDailyQuota.findOneAndUpdate = origQuotaUpdate;
+  }
+});
+
+test('Phase 4.3: Wikimedia Commons API filtering, deduplication, attribution, and dry-run image repair', async () => {
+  const origCacheFindById = WikimediaImageCache.findById;
+  const origCacheUpdate = WikimediaImageCache.findOneAndUpdate;
+  const origAiFind = AiGeneratedPackage.find;
+  const origAiBulk = AiGeneratedPackage.bulkWrite;
+
+  WikimediaImageCache.findById = () => ({ lean: async () => null });
+  WikimediaImageCache.findOneAndUpdate = async () => ({});
+
+  const mockWikimediaFetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      query: {
+        pages: {
+          101: {
+            pageid: 101,
+            title: 'File:Mount_Fuji_at_dawn.jpg',
+            imageinfo: [
+              {
+                url: 'https://upload.wikimedia.org/wikipedia/commons/a/a1/Mount_Fuji_at_dawn.jpg',
+                thumburl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Mount_Fuji_at_dawn.jpg/1920px-Mount_Fuji_at_dawn.jpg',
+                width: 3000,
+                height: 2000,
+                mime: 'image/jpeg',
+                sha1: 'sha1_fuji_101',
+                descriptionurl: 'https://commons.wikimedia.org/wiki/File:Mount_Fuji_at_dawn.jpg',
+                extmetadata: {
+                  Artist: { value: '<a href="https://commons.wikimedia.org">Kenji Sato</a>' },
+                  LicenseShortName: { value: 'CC BY-SA 4.0' },
+                  LicenseUrl: { value: 'https://creativecommons.org/licenses/by-sa/4.0' },
+                },
+              },
+            ],
+          },
+          102: {
+            pageid: 102,
+            title: 'File:Japan_locator_map.png',
+            imageinfo: [
+              {
+                url: 'https://upload.wikimedia.org/wikipedia/commons/b/b2/Japan_locator_map.png',
+                width: 2000,
+                height: 1500,
+                mime: 'image/png',
+                sha1: 'sha1_map_102',
+                extmetadata: { LicenseShortName: { value: 'CC BY 4.0' } },
+              },
+            ],
+          },
+          103: {
+            pageid: 103,
+            title: 'File:Tokyo_portrait_lowres.jpg',
+            imageinfo: [
+              {
+                url: 'https://upload.wikimedia.org/wikipedia/commons/c/c3/Tokyo_portrait_lowres.jpg',
+                width: 600,
+                height: 900,
+                mime: 'image/jpeg',
+                sha1: 'sha1_low_103',
+                extmetadata: { LicenseShortName: { value: 'CC0' } },
+              },
+            ],
+          },
+          104: {
+            pageid: 104,
+            title: 'File:Mount_Fuji_duplicate_sha1.jpg',
+            imageinfo: [
+              {
+                url: 'https://upload.wikimedia.org/wikipedia/commons/d/d4/Mount_Fuji_dup.jpg',
+                width: 2400,
+                height: 1600,
+                mime: 'image/jpeg',
+                sha1: 'sha1_fuji_101', // duplicate sha1 should be skipped
+                extmetadata: { LicenseShortName: { value: 'CC BY 4.0' } },
+              },
+            ],
+          },
+        },
+      },
+    }),
+  });
+
+  try {
+    const imgs = await homeService.searchWikimediaImages('Mount Fuji Japan', {
+      fetchImpl: mockWikimediaFetch,
+    });
+    assert.equal(imgs.length, 1);
+    assert.equal(imgs[0].pageId, 101);
+    assert.equal(imgs[0].photographer, 'Kenji Sato');
+    assert.equal(imgs[0].license, 'CC BY-SA 4.0');
+    assert.ok(imgs[0].cardUrl.includes('1280px-'));
+    assert.ok(imgs[0].galleryUrl.includes('1920px-'));
+
+    // Test dry-run repair on generic placeholder package
+    let bulkCalled = false;
+    AiGeneratedPackage.find = () => ({
+      sort: () => ({
+        lean: async () => [
+          {
+            packageId: 'ai-japan-1',
+            destination: 'Japan',
+            country: 'Japan',
+            imageSearchQuery: 'Mount Fuji Japan',
+            attractions: ['Mount Fuji'],
+            imageUrl: '/images/voyantra/heroes/tour-packages.webp',
+            gallery: [],
+          },
+        ],
+      }),
+    });
+    AiGeneratedPackage.bulkWrite = async () => {
+      bulkCalled = true;
+      return { ok: 1 };
+    };
+
+    const dryRes = await homeService.repairAiPackageImages({
+      dryRun: true,
+      fetchImpl: mockWikimediaFetch,
+    });
+    assert.equal(dryRes.repairedCount, 1);
+    assert.equal(bulkCalled, false);
+    assert.ok(dryRes.samples[0].nextUrl.includes('Mount_Fuji_at_dawn.jpg'));
+  } finally {
+    WikimediaImageCache.findById = origCacheFindById;
+    WikimediaImageCache.findOneAndUpdate = origCacheUpdate;
+    AiGeneratedPackage.find = origAiFind;
+    AiGeneratedPackage.bulkWrite = origAiBulk;
   }
 });
 

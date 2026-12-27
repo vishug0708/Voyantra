@@ -15,6 +15,7 @@
     "locations:check": "node services/homeService.js --locations-check",
     "locations:import": "node services/homeService.js --locations-import",
     "locations:verify": "node services/homeService.js --locations-verify",
+    "images:repair": "node services/homeService.js --images-repair",
     "test": "node --test tests/*.test.js voyantra-ai/test.cjs"
   },
   "keywords": [],

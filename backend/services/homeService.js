@@ -16,6 +16,7 @@ import mongoose, {
   Package,
   Offer,
   TravelCategory,
+  WikimediaImageCache,
   Wishlist,
   WorldLocation,
   connectMongo,
@@ -542,49 +543,260 @@ const VARIED_LOCAL_FALLBACK_IMAGES = [
   '/images/voyantra/destinations/interlaken.webp',
 ];
 
-const fetchProviderImage = async (query) => {
-  const unsplashKey = String(process.env.UNSPLASH_ACCESS_KEY || '').trim();
-  if (unsplashKey && query) {
-    try {
-      const res = await axios.get('https://api.unsplash.com/search/photos', {
-        params: { query, per_page: 1, orientation: 'landscape' },
-        headers: { Authorization: `Client-ID ${unsplashKey}` },
-        timeout: 4000,
-      });
-      const url = res.data?.results?.[0]?.urls?.regular;
-      if (url) return url;
-    } catch {
-      // Fall back cleanly to local assets
-    }
+const WIKIMEDIA_ENDPOINT = 'https://commons.wikimedia.org/w/api.php';
+const WIKIMEDIA_USER_AGENT =
+  'VoyantraTravelPlatform/1.0 (https://voyantra-self.vercel.app; contact@voyantra.in)';
+const REJECTED_FILE_PATTERN =
+  /(?:^|[^a-z0-9])(map|diagram|flag|logo|coat[_ ]of[_ ]arms|seal|emblem|chart|plan|blueprint|scan|document|passport|ticket|signature|icon|locator|svg|stamp)(?:$|[^a-z0-9])/i;
+const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const COMPATIBLE_LICENSE_PATTERN =
+  /(cc[\s-]*(by|by-sa|0)|cc0|public[\s-]*domain|pdm|creative commons)/i;
+
+let lastWikimediaCallAt = 0;
+
+const stripHtmlTags = (html) =>
+  String(html || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const buildWikimediaWidthUrl = (thumbUrl, origUrl, origWidth, targetWidth) => {
+  if (!origWidth || origWidth <= targetWidth) return origUrl;
+  if (thumbUrl && /\/\d+px-/.test(thumbUrl)) {
+    return thumbUrl.replace(/\/\d+px-/, `/${targetWidth}px-`);
   }
-  const pexelsKey = String(process.env.PEXELS_API_KEY || '').trim();
-  if (pexelsKey && query) {
-    try {
-      const res = await axios.get('https://api.pexels.com/v1/search', {
-        params: { query, per_page: 1, orientation: 'landscape' },
-        headers: { Authorization: pexelsKey },
-        timeout: 4000,
-      });
-      const url = res.data?.photos?.[0]?.src?.large;
-      if (url) return url;
-    } catch {
-      // Fall back cleanly to local assets
-    }
-  }
-  return null;
+  return origUrl;
 };
 
-const resolveDestinationImageForAi = async (destination, imageSearchQuery = '', index = 0) => {
+export const searchWikimediaImages = async (
+  query,
+  { minWidth = 1000, limit = 10, fetchImpl = null } = {}
+) => {
+  const cleanQuery = String(query || '').trim().slice(0, 120);
+  if (!cleanQuery) return [];
+  const normKey = normalizeLocationText(cleanQuery);
+
+  // 1. Check MongoDB cache first (7-day TTL)
+  const cached = await WikimediaImageCache.findById(normKey).lean().catch(() => null);
+  if (cached && cached.expiresAt > new Date() && Array.isArray(cached.images)) {
+    return cached.images.slice(0, limit);
+  }
+
+  // 2. Throttle calls to respect Wikimedia rate limits (min 250ms spacing)
+  const now = Date.now();
+  const waitMs = Math.max(0, 250 - (now - lastWikimediaCallAt));
+  if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
+  lastWikimediaCallAt = Date.now();
+
+  const params = new URLSearchParams({
+    action: 'query',
+    format: 'json',
+    origin: '*',
+    generator: 'search',
+    gsrnamespace: '6',
+    gsrlimit: '25',
+    gsrsearch: `${cleanQuery} filetype:bitmap`,
+    prop: 'imageinfo',
+    iiprop: 'url|size|mime|extmetadata|sha1',
+    iiurlwidth: '1920',
+  });
+
+  const url = `${WIKIMEDIA_ENDPOINT}?${params.toString()}`;
+  let data = null;
+
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      if (fetchImpl) {
+        const res = await fetchImpl(url, {
+          headers: { 'User-Agent': WIKIMEDIA_USER_AGENT },
+        });
+        if (res.status === 429 || res.status === 503) {
+          throw new Error(`wikimedia_http_${res.status}`);
+        }
+        if (!res.ok) return [];
+        data = await res.json();
+      } else {
+        const res = await axios.get(url, {
+          headers: { 'User-Agent': WIKIMEDIA_USER_AGENT },
+          timeout: 8000,
+        });
+        data = res.data;
+      }
+      break;
+    } catch (err) {
+      if (attempt === 2) {
+        console.warn(`[Wikimedia] Search failed for "${cleanQuery}": ${err.message}`);
+        return [];
+      }
+      await new Promise((r) => setTimeout(r, 600 * attempt));
+    }
+  }
+
+  const pages = Object.values(data?.query?.pages || {});
+  const seenPageIds = new Set();
+  const seenSha1 = new Set();
+  const seenUrls = new Set();
+  const validated = [];
+
+  for (const page of pages) {
+    const info = Array.isArray(page?.imageinfo) ? page.imageinfo[0] : null;
+    if (!info) continue;
+
+    const pageId = Number(page.pageid || 0);
+    const title = String(page.title || '');
+    const origUrl = String(info.url || '').trim();
+    const thumbUrl = String(info.thumburl || '').trim();
+    const mime = String(info.mime || '').toLowerCase();
+    const width = Number(info.width || 0);
+    const height = Number(info.height || 0);
+    const sha1 = String(info.sha1 || '').trim();
+
+    if (!origUrl || !ALLOWED_MIME_TYPES.has(mime)) continue;
+    if (REJECTED_FILE_PATTERN.test(title) || REJECTED_FILE_PATTERN.test(origUrl)) continue;
+    if (width < minWidth || height < 550 || width <= height) continue;
+
+    const meta = info.extmetadata || {};
+    const license = stripHtmlTags(meta.LicenseShortName?.value || meta.License?.value || '');
+    if (!license || !COMPATIBLE_LICENSE_PATTERN.test(license)) continue;
+
+    const photographer = stripHtmlTags(meta.Artist?.value || meta.Credit?.value || 'Wikimedia Commons Contributor');
+    const licenseUrl = String(meta.LicenseUrl?.value || '').trim();
+    const sourcePageUrl = String(info.descriptionurl || `https://commons.wikimedia.org/?curid=${pageId}`).trim();
+
+    if (pageId && seenPageIds.has(pageId)) continue;
+    if (sha1 && seenSha1.has(sha1)) continue;
+    if (seenUrls.has(origUrl)) continue;
+    if (pageId) seenPageIds.add(pageId);
+    if (sha1) seenSha1.add(sha1);
+    seenUrls.add(origUrl);
+
+    validated.push({
+      pageId,
+      title,
+      sha1,
+      canonicalUrl: origUrl,
+      url: origUrl,
+      thumbUrl: thumbUrl || origUrl,
+      cardUrl: buildWikimediaWidthUrl(thumbUrl, origUrl, width, 1280),
+      galleryUrl: buildWikimediaWidthUrl(thumbUrl, origUrl, width, 1920),
+      heroUrl: buildWikimediaWidthUrl(thumbUrl, origUrl, width, 2560),
+      fullscreenUrl: origUrl,
+      width,
+      height,
+      mime,
+      photographer,
+      license,
+      licenseUrl,
+      sourcePageUrl,
+    });
+  }
+
+  if (validated.length > 0) {
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    await WikimediaImageCache.findOneAndUpdate(
+      { _id: normKey },
+      { $set: { query: cleanQuery, images: validated, expiresAt } },
+      { upsert: true }
+    ).catch(() => null);
+  }
+
+  return validated.slice(0, limit);
+};
+
+const resolveDestinationImagesForPackage = async ({
+  destination,
+  country = '',
+  imageSearchQuery = '',
+  attractions = [],
+  index = 0,
+  usedKeys = new Set(),
+  fetchImpl = null,
+}) => {
   const slug = normalizeLocationText(destination).replace(/\s+/g, '-');
-  if (KNOWN_LOCAL_DEST_IMAGES.has(slug) && index === 0) {
-    return `/images/voyantra/destinations/${slug}.webp`;
+  const localDestUrl = KNOWN_LOCAL_DEST_IMAGES.has(slug)
+    ? `/images/voyantra/destinations/${slug}.webp`
+    : null;
+
+  const queries = Array.from(
+    new Set(
+      [
+        imageSearchQuery,
+        attractions[0] ? `${destination} ${attractions[0]}` : '',
+        `${destination} ${country}`.trim(),
+      ].filter(Boolean)
+    )
+  );
+
+  const candidates = [];
+  for (const q of queries) {
+    const found = await searchWikimediaImages(q, { minWidth: 1000, limit: 12, fetchImpl });
+    for (const img of found) {
+      candidates.push(img);
+    }
+    if (candidates.length >= 10) break;
   }
-  const providerUrl = await fetchProviderImage(imageSearchQuery || destination);
-  if (providerUrl) return providerUrl;
-  if (KNOWN_LOCAL_DEST_IMAGES.has(slug)) {
-    return `/images/voyantra/destinations/${slug}.webp`;
+
+  const isUnused = (img) =>
+    !usedKeys.has(`pid:${img.pageId}`) &&
+    !usedKeys.has(`sha:${img.sha1}`) &&
+    !usedKeys.has(`url:${img.canonicalUrl}`);
+
+  const markUsed = (img) => {
+    if (img.pageId) usedKeys.add(`pid:${img.pageId}`);
+    if (img.sha1) usedKeys.add(`sha:${img.sha1}`);
+    if (img.canonicalUrl) usedKeys.add(`url:${img.canonicalUrl}`);
+  };
+
+  let primaryMeta = null;
+  let primaryUrl = localDestUrl && index === 0 ? localDestUrl : null;
+
+  if (!primaryUrl) {
+    const picked = candidates.find(isUnused) || candidates[0] || null;
+    if (picked) {
+      markUsed(picked);
+      primaryUrl = picked.cardUrl || picked.url;
+      primaryMeta = {
+        photographer: picked.photographer,
+        license: picked.license,
+        licenseUrl: picked.licenseUrl,
+        sourcePageUrl: picked.sourcePageUrl,
+        sha1: picked.sha1,
+        pageId: picked.pageId,
+        width: picked.width,
+        height: picked.height,
+      };
+    } else if (localDestUrl) {
+      primaryUrl = localDestUrl;
+    } else {
+      primaryUrl = VARIED_LOCAL_FALLBACK_IMAGES[index % VARIED_LOCAL_FALLBACK_IMAGES.length];
+    }
   }
-  return VARIED_LOCAL_FALLBACK_IMAGES[index % VARIED_LOCAL_FALLBACK_IMAGES.length];
+
+  // Build 6-10 distinct gallery images without ever repeating a single photo
+  const gallerySeen = new Set();
+  const gallery = [];
+  for (const img of candidates) {
+    const key = img.sha1 || img.canonicalUrl;
+    if (gallerySeen.has(key)) continue;
+    gallerySeen.add(key);
+    gallery.push({
+      url: img.galleryUrl || img.url,
+      thumbUrl: img.thumbUrl,
+      fullscreenUrl: img.fullscreenUrl || img.url,
+      alt: `${destination} — ${img.title.replace(/^File:/i, '').replace(/\.[^.]+$/, '')}`,
+      photographer: img.photographer,
+      license: img.license,
+      licenseUrl: img.licenseUrl,
+      sourcePageUrl: img.sourcePageUrl,
+      sha1: img.sha1,
+      pageId: img.pageId,
+      width: img.width,
+      height: img.height,
+    });
+    if (gallery.length >= 10) break;
+  }
+
+  return { primaryUrl, primaryMeta, gallery };
 };
 
 const titleCaseDestination = (str) =>
@@ -610,7 +822,9 @@ const formatAiPackageForSearch = (doc) => ({
   duration_label: `${doc.days}D/${doc.nights}N`,
   base_price: Number(doc.estimatedPricePerAdult || 0),
   currency: doc.currency || 'INR',
-  hero_image_url: doc.imageUrl || resolveDestinationImageForAi(doc.destination),
+  hero_image_url: doc.imageUrl || '/images/voyantra/heroes/tour-packages.webp',
+  imageMeta: doc.imageMeta || null,
+  gallery: Array.isArray(doc.gallery) ? doc.gallery : [],
   destination_name: doc.destination,
   destination_slug: normalizeLocationText(doc.destination).replace(/\s+/g, '-'),
   country: doc.country,
@@ -876,45 +1090,55 @@ export const searchOrGenerateDestinationPackages = async ({
     const cacheDays = Math.max(1, Number(process.env.AI_PACKAGE_CACHE_DAYS || 30));
     const expiresAt = new Date(Date.now() + cacheDays * 24 * 60 * 60 * 1000);
     const destSlug = normalizeLocationText(resolvedLoc.name).replace(/\s+/g, '-');
-    const docsToSave = await Promise.all(
-      generated.packages.map(async (p, idx) => {
-        const titleSlug = normalizeLocationText(p.title).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
-        const packageId = `ai-${destSlug}-${titleSlug}-${cacheKey.slice(0, 6)}-${idx + 1}`;
-        const imageUrl = await resolveDestinationImageForAi(resolvedLoc.name, p.imageSearchQuery, idx);
-        return {
-          packageId,
-          cacheKey,
-          locationId: resolvedLoc.locationId || '',
-          destination: resolvedLoc.name,
-          normalizedDestination: normalizeLocationText(resolvedLoc.name),
-          country: resolvedLoc.country,
-          countryCode: resolvedLoc.countryCode || '',
-          locationType: resolvedLoc.locationType || 'city',
-          title: p.title,
-          slug: `${titleSlug}-${idx + 1}`,
-          description: p.shortDescription,
-          days: p.days,
-          nights: p.nights,
-          category: p.category,
-          themes: p.themes,
-          locations: p.locations,
-          attractions: p.attractions,
-          suggestedHotelCategory: p.suggestedHotelCategory,
-          suggestedInclusions: p.suggestedInclusions,
-          suggestedExclusions: p.suggestedExclusions,
-          activities: p.activities,
-          estimatedPricePerAdult: p.estimatedPricePerAdult,
-          currency: 'INR',
-          imageSearchQuery: p.imageSearchQuery,
-          imageUrl,
-          source: 'AI_GENERATED',
-          isBookable: false,
-          generationVersion: 'v4.2',
-          generatedAt: new Date(),
-          expiresAt,
-        };
-      })
-    );
+    const usedImageKeys = new Set();
+    const docsToSave = [];
+    for (let idx = 0; idx < generated.packages.length; idx += 1) {
+      const p = generated.packages[idx];
+      const titleSlug = normalizeLocationText(p.title).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
+      const packageId = `ai-${destSlug}-${titleSlug}-${cacheKey.slice(0, 6)}-${idx + 1}`;
+      const { primaryUrl, primaryMeta, gallery } = await resolveDestinationImagesForPackage({
+        destination: resolvedLoc.name,
+        country: resolvedLoc.country,
+        imageSearchQuery: p.imageSearchQuery,
+        attractions: p.attractions || [],
+        index: idx,
+        usedKeys: usedImageKeys,
+      });
+      docsToSave.push({
+        packageId,
+        cacheKey,
+        locationId: resolvedLoc.locationId || '',
+        destination: resolvedLoc.name,
+        normalizedDestination: normalizeLocationText(resolvedLoc.name),
+        country: resolvedLoc.country,
+        countryCode: resolvedLoc.countryCode || '',
+        locationType: resolvedLoc.locationType || 'city',
+        title: p.title,
+        slug: `${titleSlug}-${idx + 1}`,
+        description: p.shortDescription,
+        days: p.days,
+        nights: p.nights,
+        category: p.category,
+        themes: p.themes,
+        locations: p.locations,
+        attractions: p.attractions,
+        suggestedHotelCategory: p.suggestedHotelCategory,
+        suggestedInclusions: p.suggestedInclusions,
+        suggestedExclusions: p.suggestedExclusions,
+        activities: p.activities,
+        estimatedPricePerAdult: p.estimatedPricePerAdult,
+        currency: 'INR',
+        imageSearchQuery: p.imageSearchQuery,
+        imageUrl: primaryUrl,
+        imageMeta: primaryMeta,
+        gallery,
+        source: 'AI_GENERATED',
+        isBookable: false,
+        generationVersion: 'v4.2',
+        generatedAt: new Date(),
+        expiresAt,
+      });
+    }
 
     if (docsToSave.length > 0) {
       await AiGeneratedPackage.bulkWrite(
@@ -1369,11 +1593,91 @@ export const verifyWorldLocations = async () => {
   };
 };
 
+export const repairAiPackageImages = async ({ dryRun = false, fetchImpl = null } = {}) => {
+  if (!fetchImpl) await connectMongo();
+  const docs = await AiGeneratedPackage.find({}).sort({ destination: 1, createdAt: 1 }).lean();
+  const genericOrDuplicate = new Set();
+  const seenUrls = new Set();
+
+  for (const d of docs) {
+    const u = String(d.imageUrl || '');
+    const isGeneric =
+      !u ||
+      u.includes('/heroes/tour-packages.webp') ||
+      u.includes('/heroes/destinations.webp') ||
+      !Array.isArray(d.gallery) ||
+      d.gallery.length < 3;
+    if (isGeneric || seenUrls.has(u)) {
+      genericOrDuplicate.add(d.packageId);
+    }
+    if (u) seenUrls.add(u);
+  }
+
+  const usedByDest = new Map();
+  const updates = [];
+  for (let i = 0; i < docs.length; i += 1) {
+    const d = docs[i];
+    if (!genericOrDuplicate.has(d.packageId)) continue;
+    const destKey = normalizeLocationText(d.destination);
+    if (!usedByDest.has(destKey)) usedByDest.set(destKey, new Set());
+    const { primaryUrl, primaryMeta, gallery } = await resolveDestinationImagesForPackage({
+      destination: d.destination,
+      country: d.country,
+      imageSearchQuery: d.imageSearchQuery,
+      attractions: d.attractions || [],
+      index: i,
+      usedKeys: usedByDest.get(destKey),
+      fetchImpl,
+    });
+    updates.push({
+      packageId: d.packageId,
+      destination: d.destination,
+      previousUrl: d.imageUrl,
+      nextUrl: primaryUrl,
+      galleryCount: gallery.length,
+      primaryMeta,
+      gallery,
+    });
+  }
+
+  if (!dryRun && updates.length > 0) {
+    await AiGeneratedPackage.bulkWrite(
+      updates.map((u) => ({
+        updateOne: {
+          filter: { packageId: u.packageId },
+          update: {
+            $set: {
+              imageUrl: u.nextUrl,
+              imageMeta: u.primaryMeta,
+              gallery: u.gallery,
+            },
+          },
+        },
+      })),
+      { ordered: false }
+    );
+  }
+
+  return {
+    dryRun,
+    totalInspected: docs.length,
+    repairedCount: updates.length,
+    samples: updates.slice(0, 10).map((u) => ({
+      packageId: u.packageId,
+      destination: u.destination,
+      previousUrl: u.previousUrl,
+      nextUrl: u.nextUrl,
+      galleryCount: u.galleryCount,
+    })),
+  };
+};
+
 const isDirectCli =
   process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 
 if (isDirectCli) {
   const flag = process.argv[2];
+  const isDryRun = process.argv.includes('--dry-run');
   (async () => {
     try {
       if (flag === '--locations-check') {
@@ -1382,8 +1686,10 @@ if (isDirectCli) {
         console.log(JSON.stringify(await importWorldLocations(), null, 2));
       } else if (flag === '--locations-verify') {
         console.log(JSON.stringify(await verifyWorldLocations(), null, 2));
+      } else if (flag === '--images-repair') {
+        console.log(JSON.stringify(await repairAiPackageImages({ dryRun: isDryRun }), null, 2));
       } else {
-        console.log('Usage: node services/homeService.js [--locations-check|--locations-import|--locations-verify]');
+        console.log('Usage: node services/homeService.js [--locations-check|--locations-import|--locations-verify|--images-repair [--dry-run]]');
       }
       await closeDatabasePool();
       process.exit(0);
