@@ -6,8 +6,9 @@ import {
   getTrending,
   getDestinationSuggestions,
   searchTrips,
+  deleteSearchHistory,
 } from '../controllers/homeController.js';
-import { optionalAuth } from '../middleware/authMiddleware.js';
+import { authenticate, optionalAuth } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
@@ -30,5 +31,6 @@ router.get(
 
 router.get('/destinations/suggestions', suggestionsLimiter, getDestinationSuggestions);
 router.get('/trips/search', optionalAuth, searchTrips);
+router.delete('/trips/history', authenticate, deleteSearchHistory);
 
 export default router;

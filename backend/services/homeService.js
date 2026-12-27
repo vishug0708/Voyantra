@@ -15,6 +15,7 @@ import mongoose, {
   Destination,
   Package,
   Offer,
+  SearchHistory,
   TravelCategory,
   WikimediaImageCache,
   Wishlist,
@@ -1265,12 +1266,146 @@ const MEDIUM_TOURISM_COUNTRIES = new Set([
   'AE', 'VN', 'MY', 'TR', 'GR', 'PT', 'AT', 'NL', 'KR', 'ZA', 'EG', 'MX', 'PE', 'LK', 'NP',
 ]);
 
+export const planDestinationCatalogues = (destinations = [], rows = []) => {
+  const lookup = new Map();
+  for (const d of destinations) {
+    if (!d?.id || lookup.has(d.id)) throw new Error('Expected unique destination IDs');
+    lookup.set(d.id, { ...d, manual: new Map(), ai: new Map() });
+  }
+  for (const p of rows) {
+    const d = lookup.get(p.primaryId);
+    if (!d || p.expired) continue;
+    if (!p.key || !p.id || !['manual', 'ai'].includes(p.source)) {
+      throw new Error('Invalid identity or source');
+    }
+    if (p.source === 'manual') d.manual.set(p.id, p);
+    else if (p.validated) d.ai.set(p.key, p);
+  }
+  return [...lookup.values()].map((d) => {
+    const manual = [...d.manual.values()];
+    for (const p of manual) d.ai.delete(p.key);
+    const goal = d.manualOnly
+      ? manual.length
+      : Math.min(24, Math.max(12, Number.isInteger(d.target) ? d.target : 12));
+    const ai = d.manualOnly
+      ? []
+      : [...d.ai.values()]
+          .sort((a, b) => String(a.id).localeCompare(String(b.id)))
+          .slice(0, Math.max(0, 24 - manual.length));
+    const items = [...manual, ...ai];
+    const missing = Math.max(0, goal - items.length);
+    return { id: d.id, name: d.name || d.id, goal, items, missing, nextBatch: Math.min(4, missing) };
+  });
+};
+
+export const interleaveSnapshot = (groups = []) => {
+  const rows = [];
+  const seen = new Set();
+  for (let i = 0; groups.some((g) => i < g.items.length); i += 1) {
+    for (const g of groups) {
+      const p = g.items[i];
+      if (!p || seen.has(p.id)) continue;
+      seen.add(p.id);
+      rows.push(p);
+    }
+  }
+  return rows;
+};
+
+export const matchApprovedPhotos = (slots = [], assets = []) => {
+  const seen = new Set();
+  const ready = [];
+  const pending = [];
+  for (const s of slots) {
+    const hero = s.role === 'hero';
+    const pool = assets.filter(
+      (a) =>
+        a.verified &&
+        a.rights &&
+        a.decoded &&
+        a.contentId &&
+        a.url &&
+        Array.isArray(a.scopeIds) &&
+        a.scopeIds.includes(s.scopeId) &&
+        a.width >= (hero ? 1920 : 1280) &&
+        a.height >= (hero ? 1080 : 720) &&
+        !seen.has(a.contentId) &&
+        !seen.has(String(a.url).split('?')[0])
+    );
+    const a = pool.sort(
+      (x, y) =>
+        Number(y.contentId === s.preferred) - Number(x.contentId === s.preferred) ||
+        Number(y.width > y.height) - Number(x.width > x.height) ||
+        String(x.contentId).localeCompare(String(y.contentId))
+    )[0];
+    if (!a) {
+      pending.push({ ...s, reason: 'No unused approved HD match for this scope' });
+      continue;
+    }
+    seen.add(a.contentId);
+    seen.add(String(a.url).split('?')[0]);
+    ready.push({ ...s, asset: a });
+  }
+  return { ready, pending };
+};
+
+export const recordEphemeralSearchHistory = async (
+  userId,
+  destinationId,
+  destinationName = '',
+  now = new Date()
+) => {
+  if (!userId || !destinationId) return null;
+  if (mongoose.connection?.readyState !== 1) return null;
+  const expiresAt = new Date(now.getTime() + 86400000);
+  return SearchHistory.create({
+    userId: String(userId),
+    destinationId: String(destinationId),
+    destinationName: String(destinationName || ''),
+    createdAt: now,
+    expiresAt,
+  }).catch(() => null);
+};
+
+const STATE_AND_COUNTRY_CHILDREN = {
+  rajasthan: ['Jaipur', 'Udaipur', 'Jaisalmer', 'Jodhpur', 'Pushkar', 'Mount Abu', 'Ranthambore', 'Bikaner'],
+  kerala: ['Alleppey', 'Munnar', 'Kochi', 'Thekkady', 'Kovalam', 'Wayanad', 'Varkala', 'Kumarakom'],
+  'west bengal': ['Darjeeling', 'Kalimpong', 'Sundarbans', 'Kolkata', 'Dooars', 'Mirik', 'Digha', 'Shantiniketan'],
+  japan: ['Tokyo', 'Kyoto', 'Osaka', 'Hiroshima', 'Hakone', 'Nara', 'Sapporo', 'Fukuoka'],
+};
+
+const getChildDestinationsForScope = (resolvedLoc) => {
+  if (!resolvedLoc) return [];
+  const norm = normalizeLocationText(resolvedLoc.name);
+  if (resolvedLoc.isNorthIndia) {
+    if (resolvedLoc.locationType === 'region') {
+      return NORTH_INDIA_REGISTRY.map((e) => ({ id: e.locationId, name: e.name, state: e.state, target: e.tier === 'major' ? 18 : 12 }));
+    }
+    if (resolvedLoc.locationType === 'state') {
+      return NORTH_INDIA_REGISTRY
+        .filter((e) => e.state === resolvedLoc.state)
+        .map((e) => ({ id: e.locationId, name: e.name, state: e.state, target: e.tier === 'major' ? 18 : 12 }));
+    }
+  }
+  const list = STATE_AND_COUNTRY_CHILDREN[norm];
+  if (Array.isArray(list)) {
+    return list.map((name) => ({
+      id: `loc-${norm.replace(/\s+/g, '-')}-${normalizeLocationText(name).replace(/\s+/g, '-')}`,
+      name,
+      state: resolvedLoc.name,
+      target: 12,
+    }));
+  }
+  return [];
+};
+
 export const computeDynamicPackageTarget = (resolvedLoc) => {
+  const children = getChildDestinationsForScope(resolvedLoc);
+  if (children.length > 0) {
+    return children.reduce((sum, c) => sum + (c.target || 12), 0);
+  }
   if (resolvedLoc?.isNorthIndia) {
-    if (resolvedLoc.locationType === 'region' || resolvedLoc.locationType === 'state') return 24;
-    if (resolvedLoc.tier === 'major') return 14;
-    if (resolvedLoc.tier === 'circuit' || resolvedLoc.tier === 'attraction') return 8;
-    return 8;
+    return resolvedLoc.tier === 'major' ? 18 : 12;
   }
   const cc = String(resolvedLoc?.countryCode || '').toUpperCase();
   const isCountry = String(resolvedLoc?.locationType || '').toLowerCase() === 'country';
@@ -1372,6 +1507,8 @@ export const searchOrGenerateDestinationPackages = async ({
   category = '',
   region = '',
   days = '',
+  cursor = null,
+  limit = 12,
   userId = null,
   generatorImpl = null,
 } = {}) => {
@@ -1530,6 +1667,7 @@ export const searchOrGenerateDestinationPackages = async ({
     cacheKey,
     expiresAt: { $gt: now },
   };
+  const childDestinationsForQuery = getChildDestinationsForScope(resolvedLoc);
   if (resolvedLoc.isNorthIndia) {
     if (resolvedLoc.locationType === 'region') {
       aiQuery = {
@@ -1554,6 +1692,17 @@ export const searchOrGenerateDestinationPackages = async ({
         ],
       };
     }
+  } else if (childDestinationsForQuery.length > 0) {
+    const childNorms = childDestinationsForQuery.map((c) => normalizeLocationText(c.name));
+    aiQuery = {
+      expiresAt: { $gt: now },
+      $or: [
+        { cacheKey },
+        { normalizedDestination: normalizeLocationText(resolvedLoc.name) },
+        { normalizedDestination: { $in: childNorms } },
+        { state: new RegExp(`^${escapeRegex(resolvedLoc.name)}$`, 'i') },
+      ],
+    };
   }
 
   const cachedDocs = await AiGeneratedPackage.find(aiQuery)
@@ -1566,6 +1715,9 @@ export const searchOrGenerateDestinationPackages = async ({
   const isStateOrRegion =
     resolvedLoc.isNorthIndia &&
     (resolvedLoc.locationType === 'state' || resolvedLoc.locationType === 'region');
+
+  const childDestinations = getChildDestinationsForScope(resolvedLoc);
+  const isParentAggregation = childDestinations.length > 0 || isStateOrRegion;
 
   const mergeAndDedupe = (baseList, extraList) => {
     const seenTitles = new Set();
@@ -1580,7 +1732,33 @@ export const searchOrGenerateDestinationPackages = async ({
       if (sk) seenSignatures.add(sk);
       out.push(item);
     }
-    return isStateOrRegion ? out : out.slice(0, 24);
+    return isParentAggregation ? out : out.slice(0, 24);
+  };
+
+  if (userId && resolvedLoc.locationId) {
+    void recordEphemeralSearchHistory(userId, resolvedLoc.locationId, resolvedLoc.name);
+  }
+
+  const applyCursorSlice = (items) => {
+    const hasCursor = cursor !== null && cursor !== undefined && cursor !== '';
+    if (!hasCursor) {
+      return {
+        packages: items,
+        total: items.length,
+        nextCursor: items.length > 12 ? 12 : null,
+        hasMore: items.length > 12,
+      };
+    }
+    const offset = Math.max(0, Number(cursor) || 0);
+    const pageSize = Math.min(24, Math.max(1, Number(limit) || 12));
+    const sliced = items.slice(offset, offset + pageSize);
+    const nextCursor = offset + sliced.length < items.length ? offset + sliced.length : null;
+    return {
+      packages: sliced,
+      total: items.length,
+      nextCursor,
+      hasMore: nextCursor !== null,
+    };
   };
 
   const targetCount = computeDynamicPackageTarget(resolvedLoc);
@@ -1616,11 +1794,11 @@ export const searchOrGenerateDestinationPackages = async ({
           const coveredPlaceSet = new Set(
             merged.flatMap((m) => [m.destination_name, ...(Array.isArray(m.locations) ? m.locations : [])].map(normalizeLocationText))
           );
-          const absentHints = resolvedLoc.isNorthIndia && (resolvedLoc.locationType === 'state' || resolvedLoc.locationType === 'region')
-            ? NORTH_INDIA_REGISTRY
-                .filter((e) => (resolvedLoc.state ? e.state === resolvedLoc.state : true) && !coveredPlaceSet.has(normalizeLocationText(e.name)))
-                .slice(0, 6)
-                .map((e) => e.name)
+          const absentHints = childDestinations.length > 0
+            ? childDestinations
+                .filter((c) => !coveredPlaceSet.has(normalizeLocationText(c.name)))
+                .slice(0, 12)
+                .map((c) => c.name)
             : [];
 
           setImmediate(async () => {
@@ -1736,6 +1914,7 @@ export const searchOrGenerateDestinationPackages = async ({
       }
     }
 
+    const paged = applyCursorSlice(merged);
     console.info(
       `[PackageSearchTrace] ${JSON.stringify({
         resolvedId: resolvedLoc.locationId,
@@ -1745,11 +1924,14 @@ export const searchOrGenerateDestinationPackages = async ({
         eligibleUniqueCount: merged.length,
         nextBatchSize: batchSize,
         generationStatus: topUpStatus,
-        returnedCount: merged.length,
+        returnedCount: paged.packages.length,
       })}`
     );
     return {
-      packages: merged,
+      packages: paged.packages,
+      total: paged.total,
+      nextCursor: paged.nextCursor,
+      hasMore: paged.hasMore,
       source: catalogPackages.length && cachedFormatted.length ? 'merged' : catalogPackages.length ? 'catalog' : 'ai_cache',
       generationStatus: topUpStatus,
       generationRequired: false,

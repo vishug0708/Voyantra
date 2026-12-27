@@ -1,4 +1,5 @@
 import * as homeService from '../services/homeService.js';
+import { SearchHistory } from '../config/database.js';
 
 export const getHome = async (req, res, next) => {
   try {
@@ -46,6 +47,9 @@ export const searchTrips = async (req, res, next) => {
       category,
       region,
       days,
+      cursor,
+      limit,
+      userId: req.user?.id || null,
     } = req.query;
     const outcome = await homeService.searchOrGenerateDestinationPackages({
       destination,
@@ -58,6 +62,8 @@ export const searchTrips = async (req, res, next) => {
       category,
       region,
       days,
+      cursor,
+      limit,
       userId: req.user?.id || null,
     });
     if (outcome.source === 'db_unavailable') {
@@ -69,6 +75,9 @@ export const searchTrips = async (req, res, next) => {
     res.json({
       success: true,
       data: outcome.packages,
+      total: outcome.total ?? outcome.packages.length,
+      nextCursor: outcome.nextCursor ?? null,
+      hasMore: Boolean(outcome.hasMore),
       source: outcome.source,
       generationStatus: outcome.generationStatus,
       generationRequired: outcome.generationRequired,
@@ -85,9 +94,23 @@ export const searchTrips = async (req, res, next) => {
   }
 };
 
+export const deleteSearchHistory = async (req, res, next) => {
+  try {
+    const userId = req.user?.id ?? req.user?._id;
+    if (!userId) {
+      return res.status(401).json({ success: false, message: 'Authentication required.' });
+    }
+    const result = await SearchHistory.deleteMany({ userId: String(userId) });
+    return res.json({ success: true, deletedCount: Number(result?.deletedCount || 0) });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 export default {
   getHome,
   getTrending,
   getDestinationSuggestions,
   searchTrips,
+  deleteSearchHistory,
 };

@@ -3269,6 +3269,52 @@ test('Phase 1.1: North India destination registry, spelling aliases, state-wise 
     });
     const hp31Res = await homeService.searchOrGenerateDestinationPackages({ destination: 'Himachal Pradesh' });
     assert.equal(hp31Res.packages.length, 31);
+
+    // 5. V2 per-destination plan (10 destinations x 12 = 120), interleaved snapshot, cursor pagination & photo matching
+    const tenDests = Array.from({ length: 10 }, (_, i) => ({ id: `dest-${i + 1}`, name: `City ${i + 1}`, target: 12 }));
+    const sparseRows = [
+      { id: 'm-1', primaryId: 'dest-1', key: 'route-1', source: 'manual', cover: '/images/manual-1.webp' },
+      { id: 'a-1', primaryId: 'dest-1', key: 'route-1', source: 'ai', validated: true }, // overridden by manual m-1
+      { id: 'a-2', primaryId: 'dest-2', key: 'route-2', source: 'ai', validated: true },
+    ];
+    const planned = homeService.planDestinationCatalogues(tenDests, sparseRows);
+    assert.equal(planned.reduce((sum, d) => sum + d.goal, 0), 120);
+    assert.equal(planned[0].items.length, 1);
+    assert.equal(planned[0].missing, 11);
+    assert.equal(planned[0].nextBatch, 4);
+
+    const interleaved = homeService.interleaveSnapshot(planned);
+    assert.equal(interleaved.length, 2);
+    assert.equal(interleaved[0].id, 'm-1');
+    assert.equal(interleaved[1].id, 'a-2');
+
+    // Cursor pagination over 31 rows -> 12, 12, 7
+    const page1 = await homeService.searchOrGenerateDestinationPackages({ destination: 'Himachal Pradesh', cursor: 0, limit: 12 });
+    const page2 = await homeService.searchOrGenerateDestinationPackages({ destination: 'Himachal Pradesh', cursor: 12, limit: 12 });
+    const page3 = await homeService.searchOrGenerateDestinationPackages({ destination: 'Himachal Pradesh', cursor: 24, limit: 12 });
+    assert.equal(page1.packages.length, 12);
+    assert.equal(page1.total, 31);
+    assert.equal(page1.nextCursor, 12);
+    assert.equal(page2.packages.length, 12);
+    assert.equal(page2.nextCursor, 24);
+    assert.equal(page3.packages.length, 7);
+    assert.equal(page3.nextCursor, null);
+
+    // Approved HD photo matching & deduplication
+    const photoResult = homeService.matchApprovedPhotos(
+      [
+        { role: 'hero', scopeId: 'ni-hp-manali' },
+        { role: 'card', scopeId: 'ni-hp-manali' },
+        { role: 'card', scopeId: 'ni-hp-shimla' },
+      ],
+      [
+        { contentId: 'c1', url: 'https://img.example/1.jpg', scopeIds: ['ni-hp-manali'], width: 2048, height: 1152, verified: true, rights: true, decoded: true },
+        { contentId: 'c2', url: 'https://img.example/2.jpg', scopeIds: ['ni-hp-manali'], width: 1600, height: 900, verified: true, rights: true, decoded: true },
+      ]
+    );
+    assert.equal(photoResult.ready.length, 2);
+    assert.equal(photoResult.pending.length, 1);
+    assert.equal(photoResult.pending[0].scopeId, 'ni-hp-shimla');
   } finally {
     WorldLocation.estimatedDocumentCount = origWorldCount;
     WorldLocation.find = origWorldFind;

@@ -1801,7 +1801,7 @@ const TripResults = () => {
             ) : (
               <>
                 <div className="voy-results-grid">
-                  {paginatedPackages.map((pkg) => {
+                  {paginatedPackages.map((pkg, cardIdx) => {
                     const estPartyTotal = Number(pkg.pricePerPerson) * totalTravellers;
                     const qp = new URLSearchParams({
                       destination: pkg.destination || displayDestination,
@@ -1842,7 +1842,7 @@ const TripResults = () => {
                             <img
                               src={pkg.image}
                               alt={pkg.title}
-                              loading="lazy"
+                              loading={cardIdx < 4 ? 'eager' : 'lazy'}
                               decoding="async"
                               style={pkg.objectPosition ? { objectPosition: pkg.objectPosition } : undefined}
                               onError={(e) => {

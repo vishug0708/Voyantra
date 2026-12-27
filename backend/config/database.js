@@ -943,6 +943,23 @@ const wikimediaImageCacheSchema = new mongoose.Schema(
   { timestamps: true, collection: 'wikimedia_image_cache' }
 );
 
+// Ephemeral personal search history only (24h TTL). Never applied to packages, bookings, or payments.
+const searchHistorySchema = new mongoose.Schema(
+  {
+    userId: { type: mongoose.Schema.Types.Mixed, required: true, index: true },
+    destinationId: { type: String, required: true, trim: true },
+    destinationName: { type: String, default: '', trim: true },
+    createdAt: { type: Date, default: Date.now },
+    expiresAt: { type: Date, required: true },
+  },
+  { collection: 'voy_search_history_v2' }
+);
+searchHistorySchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+searchHistorySchema.index({ userId: 1, expiresAt: 1 });
+
+export const SearchHistory =
+  mongoose.models.SearchHistory || mongoose.model('SearchHistory', searchHistorySchema);
+
 export const WikimediaImageCache =
   mongoose.models.WikimediaImageCache ||
   mongoose.model('WikimediaImageCache', wikimediaImageCacheSchema);
