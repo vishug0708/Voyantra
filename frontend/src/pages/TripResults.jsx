@@ -323,11 +323,11 @@ const getConfigForDestination = (destination) => {
   return DESTINATION_FILTER_CONFIG.default;
 };
 
-const createInitialFilters = (config) => ({
-  minPrice: config.minPrice,
-  maxPrice: config.maxPrice,
-  minNights: config.nightsRange?.min ?? null,
-  maxNights: config.nightsRange?.max ?? null,
+const createInitialFilters = () => ({
+  minPrice: 0,
+  maxPrice: Number.MAX_SAFE_INTEGER,
+  minNights: null,
+  maxNights: null,
   flights: [],
   durations: [],
   starRatings: [],
@@ -724,6 +724,7 @@ const TripResults = () => {
   const filterConfig = useMemo(() => getConfigForDestination(destination), [destination]);
 
   const [packages, setPackages] = useState([]);
+  const [resolvedDestName, setResolvedDestName] = useState('');
   const [usingSampleFixture, setUsingSampleFixture] = useState(false);
   const [generationRequired, setGenerationRequired] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -731,7 +732,17 @@ const TripResults = () => {
   const [pollTick, setPollTick] = useState(0);
   const [error, setError] = useState('');
 
-  const [filters, setFilters] = useState(() => createInitialFilters(filterConfig));
+  const dynamicFilterConfig = useMemo(() => {
+    const pkgPrices = packages.map((p) => Number(p.pricePerPerson || 0)).filter((n) => n > 0);
+    const highestPrice = pkgPrices.length ? Math.max(...pkgPrices, filterConfig.maxPrice || 80000) : filterConfig.maxPrice || 80000;
+    return {
+      ...filterConfig,
+      minPrice: 0,
+      maxPrice: Math.ceil(highestPrice / 1000) * 1000,
+    };
+  }, [filterConfig, packages]);
+
+  const [filters, setFilters] = useState(() => createInitialFilters());
   const [sortBy, setSortBy] = useState('best_seller');
 
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -863,8 +874,12 @@ const TripResults = () => {
           signal,
         });
         const rows = (res.data?.data || []).map(mapApiPackage);
+        if (res.data?.location?.destination) {
+          setResolvedDestName(res.data.location.destination);
+        }
         if (rows.length > 0) {
           setPackages(rows);
+          setFilters(createInitialFilters());
           setUsingSampleFixture(false);
           setGenerationRequired(false);
         } else if (res.data?.generationStatus === 'in_progress') {
@@ -1057,8 +1072,7 @@ const TripResults = () => {
       style: editStyle || 'Any style',
     });
 
-    const nextConfig = getConfigForDestination(editDest.trim());
-    setFilters(createInitialFilters(nextConfig));
+    setFilters(createInitialFilters());
     setEditModalOpen(false);
     setLoading(true);
     setSearchParams(next);
@@ -1067,11 +1081,14 @@ const TripResults = () => {
 
   const filteredAndSorted = useMemo(() => {
     const filtered = packages.filter((pkg) => {
-      if (pkg.pricePerPerson < filters.minPrice || pkg.pricePerPerson > filters.maxPrice) {
+      if (
+        pkg.pricePerPerson < filters.minPrice ||
+        (Number.isFinite(filters.maxPrice) && pkg.pricePerPerson > filters.maxPrice)
+      ) {
         return false;
       }
 
-      if (filterConfig.nightsRange && filters.minNights !== null && filters.maxNights !== null) {
+      if (filters.minNights !== null && filters.maxNights !== null) {
         if (pkg.actualNights < filters.minNights || pkg.actualNights > filters.maxNights) {
           return false;
         }
@@ -1159,7 +1176,12 @@ const TripResults = () => {
   const isQatar = isQatarDestination(destLower);
   const isBali = isBaliDestination(destLower);
   const isVietnam = destLower === 'vietnam';
-  const displayDestination = isQatar ? 'Qatar' : isBali ? 'Bali' : destination;
+  const titleCasedDest = String(resolvedDestName || destination || '')
+    .trim()
+    .split(/\s+/)
+    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+    .join(' ');
+  const displayDestination = isQatar ? 'Qatar' : isBali ? 'Bali' : titleCasedDest;
   const locationLabel = isDubai
     ? 'Dubai, UAE'
     : isAbuDhabi
@@ -1494,10 +1516,10 @@ const TripResults = () => {
         <div className="voy-results-layout">
           <aside className="voy-filter-sidebar voy-filter-sidebar--desktop" aria-label="Filter Results">
             <FilterSidebarContent
-              config={filterConfig}
+              config={dynamicFilterConfig}
               filters={filters}
               setFilters={handleFiltersChange}
-              onClearAll={() => handleFiltersChange(createInitialFilters(filterConfig))}
+              onClearAll={() => handleFiltersChange(createInitialFilters())}
             />
           </aside>
 
@@ -1590,7 +1612,7 @@ const TripResults = () => {
                 <button
                   type="button"
                   className="btn-teal"
-                  onClick={() => handleFiltersChange(createInitialFilters(filterConfig))}
+                  onClick={() => handleFiltersChange(createInitialFilters())}
                 >
                   Clear All Filters
                 </button>
@@ -1986,17 +2008,17 @@ const TripResults = () => {
               <X size={16} />
             </button>
             <FilterSidebarContent
-              config={filterConfig}
+              config={dynamicFilterConfig}
               filters={filters}
               setFilters={handleFiltersChange}
-              onClearAll={() => handleFiltersChange(createInitialFilters(filterConfig))}
+              onClearAll={() => handleFiltersChange(createInitialFilters())}
             />
             <div className="voy-drawer-footer">
               <button
                 type="button"
                 className="btn-outline-teal"
                 style={{ flex: 1 }}
-                onClick={() => handleFiltersChange(createInitialFilters(filterConfig))}
+                onClick={() => handleFiltersChange(createInitialFilters())}
               >
                 Clear All
               </button>

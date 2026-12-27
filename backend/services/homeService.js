@@ -533,13 +533,67 @@ const KNOWN_LOCAL_DEST_IMAGES = new Set([
   'vietnam', 'qatar', 'abu-dhabi', 'fujairah', 'andaman',
 ]);
 
-const resolveDestinationImageForAi = (destination) => {
+const VARIED_LOCAL_FALLBACK_IMAGES = [
+  '/images/voyantra/heroes/tour-packages.webp',
+  '/images/voyantra/heroes/destinations.webp',
+  '/images/voyantra/heroes/hotels.webp',
+  '/images/voyantra/heroes/local-guides.webp',
+  '/images/voyantra/heroes/offers.webp',
+  '/images/voyantra/destinations/interlaken.webp',
+];
+
+const fetchProviderImage = async (query) => {
+  const unsplashKey = String(process.env.UNSPLASH_ACCESS_KEY || '').trim();
+  if (unsplashKey && query) {
+    try {
+      const res = await axios.get('https://api.unsplash.com/search/photos', {
+        params: { query, per_page: 1, orientation: 'landscape' },
+        headers: { Authorization: `Client-ID ${unsplashKey}` },
+        timeout: 4000,
+      });
+      const url = res.data?.results?.[0]?.urls?.regular;
+      if (url) return url;
+    } catch {
+      // Fall back cleanly to local assets
+    }
+  }
+  const pexelsKey = String(process.env.PEXELS_API_KEY || '').trim();
+  if (pexelsKey && query) {
+    try {
+      const res = await axios.get('https://api.pexels.com/v1/search', {
+        params: { query, per_page: 1, orientation: 'landscape' },
+        headers: { Authorization: pexelsKey },
+        timeout: 4000,
+      });
+      const url = res.data?.photos?.[0]?.src?.large;
+      if (url) return url;
+    } catch {
+      // Fall back cleanly to local assets
+    }
+  }
+  return null;
+};
+
+const resolveDestinationImageForAi = async (destination, imageSearchQuery = '', index = 0) => {
   const slug = normalizeLocationText(destination).replace(/\s+/g, '-');
+  if (KNOWN_LOCAL_DEST_IMAGES.has(slug) && index === 0) {
+    return `/images/voyantra/destinations/${slug}.webp`;
+  }
+  const providerUrl = await fetchProviderImage(imageSearchQuery || destination);
+  if (providerUrl) return providerUrl;
   if (KNOWN_LOCAL_DEST_IMAGES.has(slug)) {
     return `/images/voyantra/destinations/${slug}.webp`;
   }
-  return '/images/voyantra/heroes/tour-packages.webp';
+  return VARIED_LOCAL_FALLBACK_IMAGES[index % VARIED_LOCAL_FALLBACK_IMAGES.length];
 };
+
+const titleCaseDestination = (str) =>
+  String(str || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .split(' ')
+    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+    .join(' ');
 
 const formatAiPackageForSearch = (doc) => ({
   id: doc.packageId,
@@ -587,29 +641,9 @@ export const searchOrGenerateDestinationPackages = async ({
   userId = null,
   generatorImpl = null,
 } = {}) => {
-  // 1. Check existing catalog packages first
-  const catalogPackages = await searchPackages({
-    destination,
-    country,
-    countryCode,
-    locationType,
-    tripStyle,
-    category,
-    region,
-    days,
-    userId,
-  });
+  const cleanDest = String(destination || '').trim().replace(/\s+/g, ' ');
+  console.log(`[PackageSearch] Destination: ${cleanDest || '(empty)'}`);
 
-  if (catalogPackages.length > 0) {
-    return {
-      packages: catalogPackages,
-      source: 'catalog',
-      generationStatus: 'not_needed',
-      generationRequired: false,
-    };
-  }
-
-  const cleanDest = String(destination || '').trim();
   if (!cleanDest) {
     return {
       packages: [],
@@ -619,41 +653,22 @@ export const searchOrGenerateDestinationPackages = async ({
     };
   }
 
-  // Do not trigger generation solely because restrictive filters matched zero items
-  const hasRestrictiveFilter = Boolean(
-    (days && Number(days) > 0) || (category && String(category).trim())
-  );
-  if (hasRestrictiveFilter) {
-    return {
-      packages: [],
-      source: 'filtered_empty',
-      generationStatus: 'not_needed',
-      generationRequired: false,
-    };
-  }
-
-  // 2. Resolve valid destination from world_locations or destinations
+  // 1. Resolve valid destination across destinations and world_locations
   const normDest = normalizeLocationText(cleanDest);
   let resolvedLoc = null;
   if (locationId && String(locationId).startsWith('geo-')) {
-    resolvedLoc = await WorldLocation.findOne({ locationId: String(locationId), isActive: true }).lean().catch(() => null);
+    resolvedLoc = await WorldLocation.findOne({ locationId: String(locationId), isActive: true }).lean();
   }
   if (!resolvedLoc) {
-    resolvedLoc = await WorldLocation.findOne({
-      isActive: true,
-      $or: [{ normalizedName: normDest }, { alternateNames: normDest }],
-    })
-      .sort({ population: -1 })
-      .lean()
-      .catch(() => null);
-  }
-  if (!resolvedLoc) {
-    const destDoc = await findFromModelOrRaw(Destination, 'destinations', {
-      $or: [
-        { name: new RegExp(`^${escapeRegex(cleanDest)}$`, 'i') },
-        { slug: normDest.replace(/\s+/g, '-') },
-      ],
-    });
+    const destOr = [
+      { name: new RegExp(`^${escapeRegex(cleanDest)}$`, 'i') },
+      { slug: normDest.replace(/\s+/g, '-') },
+    ];
+    if (locationId && /^dest-\d+$/i.test(String(locationId))) {
+      const numId = Number(String(locationId).replace(/^dest-/i, ''));
+      destOr.push({ id: numId }, { legacyId: numId });
+    }
+    const destDoc = await findFromModelOrRaw(Destination, 'destinations', { $or: destOr });
     if (destDoc[0]) {
       resolvedLoc = {
         locationId: `dest-${destDoc[0].legacyId ?? destDoc[0].id ?? String(destDoc[0]._id)}`,
@@ -664,24 +679,65 @@ export const searchOrGenerateDestinationPackages = async ({
       };
     }
   }
-
-  // Allow explicit country/locationId passed from worldwide autocomplete even if world_locations wasn't seeded in test
+  if (!resolvedLoc) {
+    const wlQuery = {
+      isActive: true,
+      $or: [{ normalizedName: normDest }, { alternateNames: normDest }],
+    };
+    if (country) wlQuery.country = new RegExp(`^${escapeRegex(country)}$`, 'i');
+    resolvedLoc = await WorldLocation.findOne(wlQuery).sort({ population: -1 }).lean();
+  }
   if (!resolvedLoc && country) {
     resolvedLoc = {
       locationId: locationId || `loc-${normDest.replace(/\s+/g, '-')}`,
-      name: cleanDest,
-      country,
+      name: titleCaseDestination(cleanDest),
+      country: titleCaseDestination(country),
       countryCode: String(countryCode || '').toUpperCase(),
       locationType: locationType || 'city',
     };
   }
 
-  if (!resolvedLoc) {
+  console.log(`[PackageSearch] Resolved location ID: ${resolvedLoc?.locationId || 'unresolved'}`);
+
+  // 2. Search existing catalog packages (ignoring restrictive style filter if none match)
+  const catalogPackages = await searchPackages({
+    destination: resolvedLoc?.name || cleanDest,
+    country: resolvedLoc?.country || country,
+    countryCode: resolvedLoc?.countryCode || countryCode,
+    locationType: resolvedLoc?.locationType || locationType,
+    tripStyle,
+    category,
+    region,
+    days,
+    userId,
+  });
+  console.log(`[PackageSearch] Existing packages count: ${catalogPackages.length}`);
+
+  const hasRestrictiveFilter = Boolean(
+    (days && Number(days) > 0) || (category && String(category).trim())
+  );
+  if (hasRestrictiveFilter) {
     return {
-      packages: [],
-      source: 'unknown_destination',
-      generationStatus: 'unknown_destination',
+      packages: catalogPackages,
+      source: catalogPackages.length ? 'catalog' : 'filtered_empty',
+      generationStatus: 'not_needed',
       generationRequired: false,
+      resolvedDestination: resolvedLoc?.name || titleCaseDestination(cleanDest),
+      resolvedCountry: resolvedLoc?.country || country,
+      resolvedCountryCode: resolvedLoc?.countryCode || countryCode,
+      resolvedLocationType: resolvedLoc?.locationType || locationType,
+      resolvedLocationId: resolvedLoc?.locationId || locationId,
+    };
+  }
+
+  if (!resolvedLoc) {
+    console.log('[PackageSearch] Error reason: unknown_destination');
+    return {
+      packages: catalogPackages,
+      source: catalogPackages.length ? 'catalog' : 'unknown_destination',
+      generationStatus: catalogPackages.length ? 'not_needed' : 'unknown_destination',
+      generationRequired: false,
+      resolvedDestination: titleCaseDestination(cleanDest),
     };
   }
 
@@ -706,25 +762,52 @@ export const searchOrGenerateDestinationPackages = async ({
     expiresAt: { $gt: now },
   })
     .sort({ days: 1, estimatedPricePerAdult: 1 })
-    .lean()
-    .catch(() => []);
+    .lean();
 
-  if (cachedDocs.length > 0) {
+  const cachedFormatted = cachedDocs.map(formatAiPackageForSearch);
+  console.log(`[PackageSearch] Cached suggestions count: ${cachedFormatted.length}`);
+
+  const mergeAndDedupe = (baseList, extraList) => {
+    const seen = new Set();
+    const out = [];
+    for (const item of [...baseList, ...extraList]) {
+      const k = normalizeLocationText(item.title || item.slug || item.id);
+      if (!k || seen.has(k)) continue;
+      seen.add(k);
+      out.push(item);
+    }
+    return out;
+  };
+
+  let merged = mergeAndDedupe(catalogPackages, cachedFormatted);
+  if (merged.length >= 6) {
+    console.log(`[PackageSearch] Final package count: ${merged.length}`);
     return {
-      packages: cachedDocs.map(formatAiPackageForSearch),
-      source: 'ai_cache',
+      packages: merged,
+      source: catalogPackages.length && cachedFormatted.length ? 'merged' : catalogPackages.length ? 'catalog' : 'ai_cache',
       generationStatus: 'completed',
       generationRequired: false,
+      resolvedDestination: resolvedLoc.name,
+      resolvedCountry: resolvedLoc.country,
+      resolvedCountryCode: resolvedLoc.countryCode,
+      resolvedLocationType: resolvedLoc.locationType,
+      resolvedLocationId: resolvedLoc.locationId,
     };
   }
 
   const genEnabled = String(process.env.AI_PACKAGE_GENERATION_ENABLED ?? 'true').toLowerCase() !== 'false';
   if (!genEnabled || (!generatorImpl && !process.env.GEMINI_API_KEY?.trim())) {
+    console.log(`[PackageSearch] Final package count: ${merged.length}`);
     return {
-      packages: [],
-      source: 'ai_disabled',
-      generationStatus: 'unavailable',
-      generationRequired: true,
+      packages: merged,
+      source: merged.length ? 'catalog' : 'ai_disabled',
+      generationStatus: merged.length ? 'completed' : 'unavailable',
+      generationRequired: merged.length === 0,
+      resolvedDestination: resolvedLoc.name,
+      resolvedCountry: resolvedLoc.country,
+      resolvedCountryCode: resolvedLoc.countryCode,
+      resolvedLocationType: resolvedLoc.locationType,
+      resolvedLocationId: resolvedLoc.locationId,
     };
   }
 
@@ -733,10 +816,15 @@ export const searchOrGenerateDestinationPackages = async ({
   const existingLock = await AiGenerationLock.findById(cacheKey).lean().catch(() => null);
   if (existingLock && existingLock.status === 'in_progress' && existingLock.expiresAt > now) {
     return {
-      packages: [],
+      packages: merged,
       source: 'ai_pending',
       generationStatus: 'in_progress',
       generationRequired: true,
+      resolvedDestination: resolvedLoc.name,
+      resolvedCountry: resolvedLoc.country,
+      resolvedCountryCode: resolvedLoc.countryCode,
+      resolvedLocationType: resolvedLoc.locationType,
+      resolvedLocationId: resolvedLoc.locationId,
     };
   }
 
@@ -747,7 +835,6 @@ export const searchOrGenerateDestinationPackages = async ({
   ).catch(() => null);
 
   try {
-    // 5. Daily generation quota check
     const dailyLimit = Math.max(1, Number(process.env.AI_PACKAGE_DAILY_LIMIT || 50));
     const todayKey = new Date().toISOString().slice(0, 10);
     const quota = await AiDailyQuota.findOneAndUpdate(
@@ -761,62 +848,73 @@ export const searchOrGenerateDestinationPackages = async ({
         { _id: cacheKey },
         { $set: { status: 'failed', errorMessage: 'daily_limit_reached' } }
       ).catch(() => null);
+      console.log('[PackageSearch] Error reason: daily_limit_reached');
       return {
-        packages: [],
-        source: 'quota_exceeded',
+        packages: merged,
+        source: merged.length ? 'catalog' : 'quota_exceeded',
         generationStatus: 'rate_limited',
-        generationRequired: true,
+        generationRequired: merged.length === 0,
+        resolvedDestination: resolvedLoc.name,
+        resolvedCountry: resolvedLoc.country,
+        resolvedCountryCode: resolvedLoc.countryCode,
+        resolvedLocationType: resolvedLoc.locationType,
+        resolvedLocationId: resolvedLoc.locationId,
       };
     }
 
+    console.log(`[PackageSearch] Gemini generation started: ${resolvedLoc.name}, ${resolvedLoc.country}`);
     const genFn = generatorImpl || voyantraAi.generateDestinationPackages;
     const generated = await genFn({
       destination: resolvedLoc.name,
       country: resolvedLoc.country,
       locationType: resolvedLoc.locationType || 'city',
       season: travelDate ? String(travelDate).slice(0, 7) : '',
-      count: Math.min(12, Math.max(1, Number(process.env.AI_PACKAGE_COUNT || 12))),
+      count: Math.min(12, Math.max(6, Number(process.env.AI_PACKAGE_COUNT || 8))),
     });
+    console.log(`[PackageSearch] Gemini generation completed: ${generated.packages.length} suggestions`);
 
     const cacheDays = Math.max(1, Number(process.env.AI_PACKAGE_CACHE_DAYS || 30));
     const expiresAt = new Date(Date.now() + cacheDays * 24 * 60 * 60 * 1000);
     const destSlug = normalizeLocationText(resolvedLoc.name).replace(/\s+/g, '-');
-    const docsToSave = generated.packages.map((p, idx) => {
-      const titleSlug = normalizeLocationText(p.title).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
-      const packageId = `ai-${destSlug}-${titleSlug}-${cacheKey.slice(0, 6)}-${idx + 1}`;
-      return {
-        packageId,
-        cacheKey,
-        locationId: resolvedLoc.locationId || '',
-        destination: resolvedLoc.name,
-        normalizedDestination: normalizeLocationText(resolvedLoc.name),
-        country: resolvedLoc.country,
-        countryCode: resolvedLoc.countryCode || '',
-        locationType: resolvedLoc.locationType || 'city',
-        title: p.title,
-        slug: `${titleSlug}-${idx + 1}`,
-        description: p.shortDescription,
-        days: p.days,
-        nights: p.nights,
-        category: p.category,
-        themes: p.themes,
-        locations: p.locations,
-        attractions: p.attractions,
-        suggestedHotelCategory: p.suggestedHotelCategory,
-        suggestedInclusions: p.suggestedInclusions,
-        suggestedExclusions: p.suggestedExclusions,
-        activities: p.activities,
-        estimatedPricePerAdult: p.estimatedPricePerAdult,
-        currency: 'INR',
-        imageSearchQuery: p.imageSearchQuery,
-        imageUrl: resolveDestinationImageForAi(resolvedLoc.name),
-        source: 'AI_GENERATED',
-        isBookable: false,
-        generationVersion: 'v4.2',
-        generatedAt: new Date(),
-        expiresAt,
-      };
-    });
+    const docsToSave = await Promise.all(
+      generated.packages.map(async (p, idx) => {
+        const titleSlug = normalizeLocationText(p.title).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
+        const packageId = `ai-${destSlug}-${titleSlug}-${cacheKey.slice(0, 6)}-${idx + 1}`;
+        const imageUrl = await resolveDestinationImageForAi(resolvedLoc.name, p.imageSearchQuery, idx);
+        return {
+          packageId,
+          cacheKey,
+          locationId: resolvedLoc.locationId || '',
+          destination: resolvedLoc.name,
+          normalizedDestination: normalizeLocationText(resolvedLoc.name),
+          country: resolvedLoc.country,
+          countryCode: resolvedLoc.countryCode || '',
+          locationType: resolvedLoc.locationType || 'city',
+          title: p.title,
+          slug: `${titleSlug}-${idx + 1}`,
+          description: p.shortDescription,
+          days: p.days,
+          nights: p.nights,
+          category: p.category,
+          themes: p.themes,
+          locations: p.locations,
+          attractions: p.attractions,
+          suggestedHotelCategory: p.suggestedHotelCategory,
+          suggestedInclusions: p.suggestedInclusions,
+          suggestedExclusions: p.suggestedExclusions,
+          activities: p.activities,
+          estimatedPricePerAdult: p.estimatedPricePerAdult,
+          currency: 'INR',
+          imageSearchQuery: p.imageSearchQuery,
+          imageUrl,
+          source: 'AI_GENERATED',
+          isBookable: false,
+          generationVersion: 'v4.2',
+          generatedAt: new Date(),
+          expiresAt,
+        };
+      })
+    );
 
     if (docsToSave.length > 0) {
       await AiGeneratedPackage.bulkWrite(
@@ -836,24 +934,37 @@ export const searchOrGenerateDestinationPackages = async ({
       { $set: { status: 'completed', packageCount: docsToSave.length, errorMessage: null } }
     ).catch(() => null);
 
+    merged = mergeAndDedupe(catalogPackages, docsToSave.map(formatAiPackageForSearch));
+    console.log(`[PackageSearch] Final package count: ${merged.length}`);
     return {
-      packages: docsToSave.map(formatAiPackageForSearch),
-      source: 'ai_generated',
+      packages: merged,
+      source: catalogPackages.length ? 'merged' : 'ai_generated',
       generationStatus: 'completed',
       generationRequired: false,
+      resolvedDestination: resolvedLoc.name,
+      resolvedCountry: resolvedLoc.country,
+      resolvedCountryCode: resolvedLoc.countryCode,
+      resolvedLocationType: resolvedLoc.locationType,
+      resolvedLocationId: resolvedLoc.locationId,
     };
   } catch (err) {
     const errCode = err?.message === 'gemini_rate_limited' ? 'rate_limited' : 'generation_failed';
+    console.log(`[PackageSearch] Error reason: ${errCode} (${err?.message || 'unknown'})`);
     await AiGenerationLock.updateOne(
       { _id: cacheKey },
       { $set: { status: 'failed', errorMessage: errCode } }
     ).catch(() => null);
 
     return {
-      packages: [],
-      source: errCode,
+      packages: merged,
+      source: merged.length ? 'catalog' : errCode,
       generationStatus: errCode,
-      generationRequired: true,
+      generationRequired: merged.length === 0,
+      resolvedDestination: resolvedLoc.name,
+      resolvedCountry: resolvedLoc.country,
+      resolvedCountryCode: resolvedLoc.countryCode,
+      resolvedLocationType: resolvedLoc.locationType,
+      resolvedLocationId: resolvedLoc.locationId,
     };
   }
 };

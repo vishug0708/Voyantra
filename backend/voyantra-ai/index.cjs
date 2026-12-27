@@ -235,7 +235,7 @@ async function generateDestinationPackages(input,options={}){
  const key=process.env.GEMINI_API_KEY?.trim()
  if(!key)throw Error('missing_key')
  const activeModel=process.env.GEMINI_MODEL||model
- const count=Math.min(12,Math.max(1,Number(input?.count||process.env.AI_PACKAGE_COUNT||12)))
+ const count=Math.min(12,Math.max(6,Number(input?.count||process.env.AI_PACKAGE_COUNT||8)))
  const timeoutMs=Math.min(60000,Math.max(10000,Number(options.timeoutMs||process.env.AI_PACKAGE_TIMEOUT_MS||45000)))
  const fetchFn=options.fetchImpl||fetch
  const maxRetries=Math.min(3,Math.max(1,Number(options.maxRetries||2)))
@@ -248,8 +248,9 @@ async function generateDestinationPackages(input,options={}){
  }
  if(!context.destination||!context.country)throw Error('invalid_destination_context')
  const prompt=[
-  `Generate up to ${count} distinct, realistic travel package summaries in INR for ${context.destination}, ${context.country} (${context.locationType}).`,
-  'Diversify categories (Budget Escape, City Explorer, Family Holiday, Honeymoon Special, Adventure Experience, Luxury Retreat, Heritage Tour, Nature and Wildlife, Cultural Discovery, Food and Shopping, Relaxation and Wellness, Complete Destination Explorer) and vary durations (2-15 days, nights = days - 1).',
+  `Generate 6 to ${count} distinct, realistic travel package summaries in INR for ${context.destination}, ${context.country} (${context.locationType}).`,
+  'Include varied durations (3D/2N, 4D/3N, 5D/4N, 6D/5N, 7D/6N, 8D/7N, 10D/9N; nights = days - 1) and diverse categories (Budget Escape, City Explorer, Family Holiday, Honeymoon Special, Adventure Experience, Luxury Retreat, Heritage Tour, Nature and Wildlife, Cultural Discovery, Food and Shopping, Relaxation and Wellness, Complete Destination Explorer).',
+  'Give each package a unique attraction-specific imageSearchQuery (e.g., "Mount Fuji Japan", "Kyoto temples", "Osaka Dotonbori", "Interlaken lakes", "Zermatt Matterhorn").',
   'Adapt strictly to real geography and climate (no beach activities for landlocked cities, no snow activities for tropical lowlands).',
   'Do NOT invent customer ratings, review counts, travel agency names, confirmed hotel bookings, flight prices, or discounts. Return valid JSON only.',
   JSON.stringify(context)

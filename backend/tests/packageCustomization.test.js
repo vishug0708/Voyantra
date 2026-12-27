@@ -549,31 +549,29 @@ test('Phase 4.2: Automatic AI package generation, caching, lock deduplication, r
         return {
           destination: 'Tokyo',
           country: 'Japan',
-          packages: [
-            {
-              title: 'Tokyo City Explorer',
-              shortDescription: 'Explore Tokyo shrines and modern districts.',
-              days: 5,
-              nights: 4,
-              category: 'City Explorer',
-              themes: ['Family'],
-              locations: ['Tokyo'],
-              attractions: ['Asakusa'],
-              suggestedHotelCategory: 3,
-              suggestedInclusions: ['Accommodation', 'Breakfast'],
-              suggestedExclusions: ['Flights'],
-              activities: ['City sightseeing'],
-              estimatedPricePerAdult: 69999,
-              currency: 'INR',
-              imageSearchQuery: 'Tokyo skyline',
-            },
-          ],
+          packages: Array.from({ length: 6 }, (_, i) => ({
+            title: `Tokyo Experience ${i + 1}`,
+            shortDescription: 'Explore Tokyo shrines and modern districts.',
+            days: 3 + i,
+            nights: 2 + i,
+            category: 'City Explorer',
+            themes: ['Family'],
+            locations: ['Tokyo'],
+            attractions: ['Asakusa'],
+            suggestedHotelCategory: 3,
+            suggestedInclusions: ['Accommodation', 'Breakfast'],
+            suggestedExclusions: ['Flights'],
+            activities: ['City sightseeing'],
+            estimatedPricePerAdult: 59999 + i * 5000,
+            currency: 'INR',
+            imageSearchQuery: `Tokyo attraction ${i + 1}`,
+          })),
         };
       },
     });
 
     assert.equal(first.source, 'ai_generated');
-    assert.equal(first.packages.length, 1);
+    assert.equal(first.packages.length, 6);
     assert.equal(first.packages[0].source, 'AI_GENERATED');
     assert.equal(first.packages[0].isBookable, false);
     assert.equal(geminiCalls, 1);
@@ -589,7 +587,7 @@ test('Phase 4.2: Automatic AI package generation, caching, lock deduplication, r
       },
     });
     assert.equal(second.source, 'ai_cache');
-    assert.equal(second.packages.length, 1);
+    assert.equal(second.packages.length, 6);
     assert.equal(geminiCalls, 1);
 
     // Phase 2 package details lookup resolves AI package by packageId
@@ -597,7 +595,97 @@ test('Phase 4.2: Automatic AI package generation, caching, lock deduplication, r
     const detailPkg = await fetchDatabasePackageByIdOrSlug(first.packages[0].id);
     assert.equal(detailPkg.isAiGenerated, true);
     assert.equal(detailPkg.isBookable, false);
-    assert.equal(detailPkg.base_price, 69999);
+    assert.equal(detailPkg.base_price, 59999);
+
+    // Partial catalog (< 6 packages, e.g., Switzerland with 1 existing package) merges existing + AI without duplicates
+    storedAiDocs = [];
+    Package.estimatedDocumentCount = async () => 1;
+    Package.find = () => ({
+      sort: () => ({
+        limit: () => ({
+          lean: async () => [
+            {
+              _id: 'swiss-1',
+              legacyId: 201,
+              packageId: 'swiss-alpine-trails',
+              title: 'Swiss Alpine Trails',
+              slug: 'swiss-alpine-trails',
+              region: 'international',
+              country: 'Switzerland',
+              destination_name: 'Switzerland',
+              duration_days: 6,
+              duration_nights: 5,
+              base_price: 114999,
+              is_active: 1,
+            },
+          ],
+        }),
+      }),
+    });
+    WorldLocation.findOne = () => ({
+      sort: () => ({
+        lean: async () => ({
+          locationId: 'dest-4',
+          name: 'Switzerland',
+          country: 'Switzerland',
+          countryCode: 'CH',
+          locationType: 'country',
+        }),
+      }),
+    });
+
+    const swissRes = await homeService.searchOrGenerateDestinationPackages({
+      destination: 'Switzerland',
+      locationId: 'dest-4',
+      country: 'Switzerland',
+      locationType: 'country',
+      generatorImpl: async () => ({
+        destination: 'Switzerland',
+        country: 'Switzerland',
+        packages: [
+          {
+            title: 'Swiss Alpine Trails', // duplicate title should be deduped
+            shortDescription: 'Duplicate title test.',
+            days: 6,
+            nights: 5,
+            category: 'Adventure Experience',
+            themes: ['Adventure'],
+            locations: ['Interlaken'],
+            attractions: ['Jungfraujoch'],
+            suggestedHotelCategory: 4,
+            suggestedInclusions: ['Accommodation'],
+            suggestedExclusions: ['Flights'],
+            activities: ['Mountain rail'],
+            estimatedPricePerAdult: 114999,
+            currency: 'INR',
+            imageSearchQuery: 'Interlaken Switzerland',
+          },
+          {
+            title: 'Lucerne & Zermatt Scenic Escape',
+            shortDescription: 'Lakeside Lucerne and Matterhorn views.',
+            days: 5,
+            nights: 4,
+            category: 'City Explorer',
+            themes: ['Family'],
+            locations: ['Lucerne', 'Zermatt'],
+            attractions: ['Chapel Bridge', 'Matterhorn'],
+            suggestedHotelCategory: 4,
+            suggestedInclusions: ['Accommodation', 'Breakfast'],
+            suggestedExclusions: ['Flights'],
+            activities: ['Lake cruise'],
+            estimatedPricePerAdult: 108999,
+            currency: 'INR',
+            imageSearchQuery: 'Zermatt Matterhorn Switzerland',
+          },
+        ],
+      }),
+    });
+
+    assert.equal(swissRes.source, 'merged');
+    assert.equal(swissRes.packages.length, 2);
+    assert.equal(swissRes.packages[0].title, 'Swiss Alpine Trails');
+    assert.equal(swissRes.packages[1].source, 'AI_GENERATED');
+    assert.equal(swissRes.resolvedDestination, 'Switzerland');
   } finally {
     Package.estimatedDocumentCount = origPkgCount;
     Package.findOne = origPkgFindOne;
@@ -1382,31 +1470,29 @@ test('Phase 4.2: Automatic AI package generation, caching, lock deduplication, r
         return {
           destination: 'Tokyo',
           country: 'Japan',
-          packages: [
-            {
-              title: 'Tokyo City Explorer',
-              shortDescription: 'Explore Tokyo shrines and modern districts.',
-              days: 5,
-              nights: 4,
-              category: 'City Explorer',
-              themes: ['Family'],
-              locations: ['Tokyo'],
-              attractions: ['Asakusa'],
-              suggestedHotelCategory: 3,
-              suggestedInclusions: ['Accommodation', 'Breakfast'],
-              suggestedExclusions: ['Flights'],
-              activities: ['City sightseeing'],
-              estimatedPricePerAdult: 69999,
-              currency: 'INR',
-              imageSearchQuery: 'Tokyo skyline',
-            },
-          ],
+          packages: Array.from({ length: 6 }, (_, i) => ({
+            title: `Tokyo Experience ${i + 1}`,
+            shortDescription: 'Explore Tokyo shrines and modern districts.',
+            days: 3 + i,
+            nights: 2 + i,
+            category: 'City Explorer',
+            themes: ['Family'],
+            locations: ['Tokyo'],
+            attractions: ['Asakusa'],
+            suggestedHotelCategory: 3,
+            suggestedInclusions: ['Accommodation', 'Breakfast'],
+            suggestedExclusions: ['Flights'],
+            activities: ['City sightseeing'],
+            estimatedPricePerAdult: 59999 + i * 5000,
+            currency: 'INR',
+            imageSearchQuery: `Tokyo attraction ${i + 1}`,
+          })),
         };
       },
     });
 
     assert.equal(first.source, 'ai_generated');
-    assert.equal(first.packages.length, 1);
+    assert.equal(first.packages.length, 6);
     assert.equal(first.packages[0].source, 'AI_GENERATED');
     assert.equal(first.packages[0].isBookable, false);
     assert.equal(geminiCalls, 1);
@@ -1422,7 +1508,7 @@ test('Phase 4.2: Automatic AI package generation, caching, lock deduplication, r
       },
     });
     assert.equal(second.source, 'ai_cache');
-    assert.equal(second.packages.length, 1);
+    assert.equal(second.packages.length, 6);
     assert.equal(geminiCalls, 1);
 
     // Phase 2 package details lookup resolves AI package by packageId
@@ -1430,7 +1516,97 @@ test('Phase 4.2: Automatic AI package generation, caching, lock deduplication, r
     const detailPkg = await fetchDatabasePackageByIdOrSlug(first.packages[0].id);
     assert.equal(detailPkg.isAiGenerated, true);
     assert.equal(detailPkg.isBookable, false);
-    assert.equal(detailPkg.base_price, 69999);
+    assert.equal(detailPkg.base_price, 59999);
+
+    // Partial catalog (< 6 packages, e.g., Switzerland with 1 existing package) merges existing + AI without duplicates
+    storedAiDocs = [];
+    Package.estimatedDocumentCount = async () => 1;
+    Package.find = () => ({
+      sort: () => ({
+        limit: () => ({
+          lean: async () => [
+            {
+              _id: 'swiss-1',
+              legacyId: 201,
+              packageId: 'swiss-alpine-trails',
+              title: 'Swiss Alpine Trails',
+              slug: 'swiss-alpine-trails',
+              region: 'international',
+              country: 'Switzerland',
+              destination_name: 'Switzerland',
+              duration_days: 6,
+              duration_nights: 5,
+              base_price: 114999,
+              is_active: 1,
+            },
+          ],
+        }),
+      }),
+    });
+    WorldLocation.findOne = () => ({
+      sort: () => ({
+        lean: async () => ({
+          locationId: 'dest-4',
+          name: 'Switzerland',
+          country: 'Switzerland',
+          countryCode: 'CH',
+          locationType: 'country',
+        }),
+      }),
+    });
+
+    const swissRes = await homeService.searchOrGenerateDestinationPackages({
+      destination: 'Switzerland',
+      locationId: 'dest-4',
+      country: 'Switzerland',
+      locationType: 'country',
+      generatorImpl: async () => ({
+        destination: 'Switzerland',
+        country: 'Switzerland',
+        packages: [
+          {
+            title: 'Swiss Alpine Trails', // duplicate title should be deduped
+            shortDescription: 'Duplicate title test.',
+            days: 6,
+            nights: 5,
+            category: 'Adventure Experience',
+            themes: ['Adventure'],
+            locations: ['Interlaken'],
+            attractions: ['Jungfraujoch'],
+            suggestedHotelCategory: 4,
+            suggestedInclusions: ['Accommodation'],
+            suggestedExclusions: ['Flights'],
+            activities: ['Mountain rail'],
+            estimatedPricePerAdult: 114999,
+            currency: 'INR',
+            imageSearchQuery: 'Interlaken Switzerland',
+          },
+          {
+            title: 'Lucerne & Zermatt Scenic Escape',
+            shortDescription: 'Lakeside Lucerne and Matterhorn views.',
+            days: 5,
+            nights: 4,
+            category: 'City Explorer',
+            themes: ['Family'],
+            locations: ['Lucerne', 'Zermatt'],
+            attractions: ['Chapel Bridge', 'Matterhorn'],
+            suggestedHotelCategory: 4,
+            suggestedInclusions: ['Accommodation', 'Breakfast'],
+            suggestedExclusions: ['Flights'],
+            activities: ['Lake cruise'],
+            estimatedPricePerAdult: 108999,
+            currency: 'INR',
+            imageSearchQuery: 'Zermatt Matterhorn Switzerland',
+          },
+        ],
+      }),
+    });
+
+    assert.equal(swissRes.source, 'merged');
+    assert.equal(swissRes.packages.length, 2);
+    assert.equal(swissRes.packages[0].title, 'Swiss Alpine Trails');
+    assert.equal(swissRes.packages[1].source, 'AI_GENERATED');
+    assert.equal(swissRes.resolvedDestination, 'Switzerland');
   } finally {
     Package.estimatedDocumentCount = origPkgCount;
     Package.findOne = origPkgFindOne;
@@ -2110,31 +2286,29 @@ test('Phase 4.2: Automatic AI package generation, caching, lock deduplication, r
         return {
           destination: 'Tokyo',
           country: 'Japan',
-          packages: [
-            {
-              title: 'Tokyo City Explorer',
-              shortDescription: 'Explore Tokyo shrines and modern districts.',
-              days: 5,
-              nights: 4,
-              category: 'City Explorer',
-              themes: ['Family'],
-              locations: ['Tokyo'],
-              attractions: ['Asakusa'],
-              suggestedHotelCategory: 3,
-              suggestedInclusions: ['Accommodation', 'Breakfast'],
-              suggestedExclusions: ['Flights'],
-              activities: ['City sightseeing'],
-              estimatedPricePerAdult: 69999,
-              currency: 'INR',
-              imageSearchQuery: 'Tokyo skyline',
-            },
-          ],
+          packages: Array.from({ length: 6 }, (_, i) => ({
+            title: `Tokyo Experience ${i + 1}`,
+            shortDescription: 'Explore Tokyo shrines and modern districts.',
+            days: 3 + i,
+            nights: 2 + i,
+            category: 'City Explorer',
+            themes: ['Family'],
+            locations: ['Tokyo'],
+            attractions: ['Asakusa'],
+            suggestedHotelCategory: 3,
+            suggestedInclusions: ['Accommodation', 'Breakfast'],
+            suggestedExclusions: ['Flights'],
+            activities: ['City sightseeing'],
+            estimatedPricePerAdult: 59999 + i * 5000,
+            currency: 'INR',
+            imageSearchQuery: `Tokyo attraction ${i + 1}`,
+          })),
         };
       },
     });
 
     assert.equal(first.source, 'ai_generated');
-    assert.equal(first.packages.length, 1);
+    assert.equal(first.packages.length, 6);
     assert.equal(first.packages[0].source, 'AI_GENERATED');
     assert.equal(first.packages[0].isBookable, false);
     assert.equal(geminiCalls, 1);
@@ -2150,7 +2324,7 @@ test('Phase 4.2: Automatic AI package generation, caching, lock deduplication, r
       },
     });
     assert.equal(second.source, 'ai_cache');
-    assert.equal(second.packages.length, 1);
+    assert.equal(second.packages.length, 6);
     assert.equal(geminiCalls, 1);
 
     // Phase 2 package details lookup resolves AI package by packageId
@@ -2158,7 +2332,97 @@ test('Phase 4.2: Automatic AI package generation, caching, lock deduplication, r
     const detailPkg = await fetchDatabasePackageByIdOrSlug(first.packages[0].id);
     assert.equal(detailPkg.isAiGenerated, true);
     assert.equal(detailPkg.isBookable, false);
-    assert.equal(detailPkg.base_price, 69999);
+    assert.equal(detailPkg.base_price, 59999);
+
+    // Partial catalog (< 6 packages, e.g., Switzerland with 1 existing package) merges existing + AI without duplicates
+    storedAiDocs = [];
+    Package.estimatedDocumentCount = async () => 1;
+    Package.find = () => ({
+      sort: () => ({
+        limit: () => ({
+          lean: async () => [
+            {
+              _id: 'swiss-1',
+              legacyId: 201,
+              packageId: 'swiss-alpine-trails',
+              title: 'Swiss Alpine Trails',
+              slug: 'swiss-alpine-trails',
+              region: 'international',
+              country: 'Switzerland',
+              destination_name: 'Switzerland',
+              duration_days: 6,
+              duration_nights: 5,
+              base_price: 114999,
+              is_active: 1,
+            },
+          ],
+        }),
+      }),
+    });
+    WorldLocation.findOne = () => ({
+      sort: () => ({
+        lean: async () => ({
+          locationId: 'dest-4',
+          name: 'Switzerland',
+          country: 'Switzerland',
+          countryCode: 'CH',
+          locationType: 'country',
+        }),
+      }),
+    });
+
+    const swissRes = await homeService.searchOrGenerateDestinationPackages({
+      destination: 'Switzerland',
+      locationId: 'dest-4',
+      country: 'Switzerland',
+      locationType: 'country',
+      generatorImpl: async () => ({
+        destination: 'Switzerland',
+        country: 'Switzerland',
+        packages: [
+          {
+            title: 'Swiss Alpine Trails', // duplicate title should be deduped
+            shortDescription: 'Duplicate title test.',
+            days: 6,
+            nights: 5,
+            category: 'Adventure Experience',
+            themes: ['Adventure'],
+            locations: ['Interlaken'],
+            attractions: ['Jungfraujoch'],
+            suggestedHotelCategory: 4,
+            suggestedInclusions: ['Accommodation'],
+            suggestedExclusions: ['Flights'],
+            activities: ['Mountain rail'],
+            estimatedPricePerAdult: 114999,
+            currency: 'INR',
+            imageSearchQuery: 'Interlaken Switzerland',
+          },
+          {
+            title: 'Lucerne & Zermatt Scenic Escape',
+            shortDescription: 'Lakeside Lucerne and Matterhorn views.',
+            days: 5,
+            nights: 4,
+            category: 'City Explorer',
+            themes: ['Family'],
+            locations: ['Lucerne', 'Zermatt'],
+            attractions: ['Chapel Bridge', 'Matterhorn'],
+            suggestedHotelCategory: 4,
+            suggestedInclusions: ['Accommodation', 'Breakfast'],
+            suggestedExclusions: ['Flights'],
+            activities: ['Lake cruise'],
+            estimatedPricePerAdult: 108999,
+            currency: 'INR',
+            imageSearchQuery: 'Zermatt Matterhorn Switzerland',
+          },
+        ],
+      }),
+    });
+
+    assert.equal(swissRes.source, 'merged');
+    assert.equal(swissRes.packages.length, 2);
+    assert.equal(swissRes.packages[0].title, 'Swiss Alpine Trails');
+    assert.equal(swissRes.packages[1].source, 'AI_GENERATED');
+    assert.equal(swissRes.resolvedDestination, 'Switzerland');
   } finally {
     Package.estimatedDocumentCount = origPkgCount;
     Package.findOne = origPkgFindOne;

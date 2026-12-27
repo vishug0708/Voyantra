@@ -34,6 +34,7 @@ export const getDestinationSuggestions = async (req, res, next) => {
 
 export const searchTrips = async (req, res, next) => {
   try {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
     const {
       destination,
       country,
@@ -66,11 +67,11 @@ export const searchTrips = async (req, res, next) => {
       generationStatus: outcome.generationStatus,
       generationRequired: outcome.generationRequired,
       location: {
-        destination: String(destination || '').trim(),
-        country: String(country || '').trim(),
-        countryCode: String(countryCode || '').trim().toUpperCase(),
-        locationType: String(locationType || '').trim(),
-        locationId: String(locationId || '').trim(),
+        destination: outcome.resolvedDestination || String(destination || '').trim(),
+        country: outcome.resolvedCountry || String(country || '').trim(),
+        countryCode: String(outcome.resolvedCountryCode || countryCode || '').trim().toUpperCase(),
+        locationType: String(outcome.resolvedLocationType || locationType || '').trim(),
+        locationId: String(outcome.resolvedLocationId || locationId || '').trim(),
       },
     });
   } catch (error) {
