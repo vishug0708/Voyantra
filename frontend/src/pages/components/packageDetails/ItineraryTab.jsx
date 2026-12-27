@@ -213,20 +213,41 @@ const ItineraryTab = ({
                                       <Check size={14} /> Added · Remove
                                     </button>
                                   ) : (
-                                    <button
-                                      type="button"
-                                      className="voy-pd-act-btn"
-                                      disabled={selectedOnAnotherDay}
-                                      onClick={() =>
-                                        onAddActivity(day.dayNumber, {
-                                          ...act,
-                                          dayNumber: day.dayNumber,
-                                        })
-                                      }
-                                    >
-                                      <Plus size={14} />{' '}
-                                      {selectedOnAnotherDay ? 'Added on another day' : 'Add Activity'}
-                                    </button>
+                                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                                      <button
+                                        type="button"
+                                        className="voy-pd-act-btn"
+                                        disabled={selectedOnAnotherDay}
+                                        onClick={() =>
+                                          onAddActivity(day.dayNumber, {
+                                            ...act,
+                                            dayNumber: day.dayNumber,
+                                          })
+                                        }
+                                      >
+                                        <Plus size={14} />{' '}
+                                        {selectedOnAnotherDay ? 'Added on another day' : 'Add Activity'}
+                                      </button>
+                                      {!selectedOnAnotherDay &&
+                                        (selectedActivitiesByDay?.[day.dayNumber] || []).length > 0 && (
+                                          <button
+                                            type="button"
+                                            className="voy-pd-act-btn"
+                                            onClick={() => {
+                                              const currentDayActs = selectedActivitiesByDay?.[day.dayNumber] || [];
+                                              if (currentDayActs[0]) {
+                                                onRemoveActivity(day.dayNumber, currentDayActs[0].id);
+                                              }
+                                              onAddActivity(day.dayNumber, {
+                                                ...act,
+                                                dayNumber: day.dayNumber,
+                                              });
+                                            }}
+                                          >
+                                            Replace
+                                          </button>
+                                        )}
+                                    </div>
                                   )}
                                 </div>
                               </div>

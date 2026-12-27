@@ -104,10 +104,13 @@ const StayAndTransfersTab = ({
             <div className="voy-pd-rooms-grid">
               {roomOptions.map((room) => {
                 const isSelected = activeRoomId === room.id;
+                const maxOcc = Math.max(1, Number(room.maxOccupancy) || 2);
                 const stayRooms = Math.max(
                   roomsNeeded,
-                  calculateRoomsNeeded(adults, children, room.maxOccupancy || 2)
+                  calculateRoomsNeeded(adults, children, maxOcc)
                 );
+                const totalGuests = Math.max(1, Number(adults) || 1) + Math.max(0, Number(children) || 0);
+                const totalCapacity = stayRooms * maxOcc;
                 const totalStayDiff = room.upgradePerRoomPerNight * stayRooms * stay.nights;
 
                 return (
@@ -122,9 +125,9 @@ const StayAndTransfersTab = ({
                         setPreviewItem({
                           type: 'room',
                           title: room.name,
-                          subtitle: `${stay.hotelName} · ${room.bedType} · Max ${room.maxOccupancy} guests`,
+                          subtitle: `${stay.hotelName} · ${room.bedType} · Max ${maxOcc} guests`,
                           image: room.image,
-                          description: room.description,
+                          description: `${room.description} (Illustrative room photo)`,
                           tags: room.amenities,
                         })
                       }
@@ -139,14 +142,22 @@ const StayAndTransfersTab = ({
                     </button>
 
                     <div className="voy-pd-room-body">
-                      <h4>{room.name}</h4>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', alignItems: 'center' }}>
+                        <h4 style={{ margin: 0 }}>{room.name}</h4>
+                        {room.isRecommended && (
+                          <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#00484b', background: '#e6f4f4', padding: '2px 7px', borderRadius: '999px', whiteSpace: 'nowrap' }}>
+                            Recommended
+                          </span>
+                        )}
+                      </div>
                       <div className="voy-pd-room-specs">
                         <span>
                           <BedDouble size={13} /> {room.bedType}
                         </span>
                         <span>
-                          <Users size={13} /> Max {room.maxOccupancy}
+                          <Users size={13} /> Max {maxOcc} · {stayRooms} {stayRooms === 1 ? 'room' : 'rooms'} (fits {totalCapacity}/{totalGuests})
                         </span>
+                        {room.viewType && <span>{room.viewType}</span>}
                         {room.roomSize && <span>{room.roomSize}</span>}
                       </div>
 
@@ -155,6 +166,9 @@ const StayAndTransfersTab = ({
                           <span key={am}>{am}</span>
                         ))}
                       </div>
+                      <span style={{ fontSize: '0.68rem', color: '#6b7280' }}>
+                        Illustrative room photo
+                      </span>
 
                       <div className="voy-pd-room-footer">
                         <div className="voy-pd-room-price">

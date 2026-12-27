@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import toast, { Toaster } from 'react-hot-toast';
 import { AuthProvider } from './context/AuthContext';
@@ -7,16 +7,6 @@ import Footer from './pages/components/common/Footer';
 import AuthModal from './pages/components/common/AuthModal';
 import ProtectedRoute from './pages/components/common/ProtectedRoute';
 import HomePage from './pages/index';
-import TripResults from './pages/TripResults';
-import PackageDetails from './pages/PackageDetails';
-import TravellerDetails from './pages/TravellerDetails';
-import Destinations from './pages/Destinations';
-import TourPackages from './pages/TourPackages';
-import Hotels from './pages/Hotels';
-import LocalGuides from './pages/LocalGuides';
-import Offers from './pages/Offers';
-import MyBookings from './pages/user/bookings/MyBookings';
-import BookingDetails from './pages/user/bookings/BookingDetails';
 import {
   fetchAdminBookings,
   assignBookingGuide,
@@ -24,6 +14,17 @@ import {
 } from './services/packageService';
 import { formatINR } from './utils/packageDetails/pricingCalculator';
 import './App.css';
+
+const TripResults = lazy(() => import('./pages/TripResults'));
+const PackageDetails = lazy(() => import('./pages/PackageDetails'));
+const TravellerDetails = lazy(() => import('./pages/TravellerDetails'));
+const Destinations = lazy(() => import('./pages/Destinations'));
+const TourPackages = lazy(() => import('./pages/TourPackages'));
+const Hotels = lazy(() => import('./pages/Hotels'));
+const LocalGuides = lazy(() => import('./pages/LocalGuides'));
+const Offers = lazy(() => import('./pages/Offers'));
+const MyBookings = lazy(() => import('./pages/user/bookings/MyBookings'));
+const BookingDetails = lazy(() => import('./pages/user/bookings/BookingDetails'));
 
 const InfoPage = ({ title, subtitle }) => (
   <div className="voyantra-container page-section-pad">
@@ -322,7 +323,14 @@ function AppShell() {
     <div className="app-shell">
       {!isPackageDetailsRoute && <Navbar />}
       <main className="app-main">
-        <Routes>
+        <Suspense
+          fallback={
+            <div style={{ padding: '64px 24px', textAlign: 'center', color: '#00484b', fontWeight: 600 }}>
+              Loading Voyantra...
+            </div>
+          }
+        >
+          <Routes>
               <Route path="/" element={<HomePage />} />
               <Route path="/trip-results" element={<TripResults pageTitle="Trip search results" />} />
               <Route path="/package-details/:packageId" element={<PackageDetails />} />
@@ -493,8 +501,9 @@ function AppShell() {
                   />
                 }
               />
-            </Routes>
-          </main>
+          </Routes>
+        </Suspense>
+      </main>
           {!isPackageDetailsRoute && <Footer />}
           <AuthModal />
           <Toaster

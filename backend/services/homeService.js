@@ -398,9 +398,9 @@ export const getDestinationSuggestions = async (q = '') => {
       popScore;
 
     const subLabel =
-      w.locationType === 'country'
+      w.locationType === 'country' || nName === nCountry
         ? w.country
-        : [w.state, w.country].filter(Boolean).join(', ');
+        : [w.state, w.country].filter((part) => part && normalizeLocationText(part) !== nName).join(', ');
 
     combined.push({
       _score: score,
@@ -408,7 +408,7 @@ export const getDestinationSuggestions = async (q = '') => {
       locationId: w.locationId,
       geonameId: w.geonameId,
       name: w.name,
-      displayName: w.locationType === 'country' ? w.name : subLabel ? `${w.name}, ${subLabel}` : w.name,
+      displayName: w.locationType === 'country' || nName === nCountry ? w.name : subLabel ? `${w.name}, ${subLabel}` : w.name,
       slug: normalizeLocationText(w.name).replace(/\s+/g, '-'),
       country: w.country,
       countryCode: cc,
@@ -799,6 +799,46 @@ const resolveDestinationImagesForPackage = async ({
   return { primaryUrl, primaryMeta, gallery };
 };
 
+const LARGE_TOURISM_COUNTRIES = new Set([
+  'IN', 'US', 'CA', 'AU', 'FR', 'IT', 'ES', 'JP', 'NZ', 'CH', 'TH', 'ID', 'GB', 'DE', 'CN', 'BR',
+]);
+const MEDIUM_TOURISM_COUNTRIES = new Set([
+  'AE', 'VN', 'MY', 'TR', 'GR', 'PT', 'AT', 'NL', 'KR', 'ZA', 'EG', 'MX', 'PE', 'LK', 'NP',
+]);
+
+export const computeDynamicPackageTarget = (resolvedLoc) => {
+  const cc = String(resolvedLoc?.countryCode || '').toUpperCase();
+  const isCountry = String(resolvedLoc?.locationType || '').toLowerCase() === 'country';
+  if (!isCountry) return 12;
+  if (LARGE_TOURISM_COUNTRIES.has(cc)) return 18;
+  if (MEDIUM_TOURISM_COUNTRIES.has(cc)) return 14;
+  return 12;
+};
+
+export const buildPackageSemanticSignature = (pkg) => {
+  const titleKey = normalizeLocationText(pkg.title || pkg.slug || pkg.id);
+  const days = Number(pkg.duration_days || pkg.days || 0);
+  const attrs = Array.isArray(pkg.attractions)
+    ? pkg.attractions.map(normalizeLocationText).filter(Boolean).sort().slice(0, 3).join('|')
+    : '';
+  return attrs ? `${days}d:${attrs}` : titleKey;
+};
+
+export const formatLocationDisplayLabel = (loc) => {
+  const name = String(loc?.name || '').trim();
+  const country = String(loc?.country || '').trim();
+  const nName = normalizeLocationText(name);
+  const nCountry = normalizeLocationText(country);
+  if (
+    !country ||
+    String(loc?.locationType || '').toLowerCase() === 'country' ||
+    nName === nCountry
+  ) {
+    return name || country;
+  }
+  return `${name}, ${country}`;
+};
+
 const titleCaseDestination = (str) =>
   String(str || '')
     .trim()
@@ -982,19 +1022,109 @@ export const searchOrGenerateDestinationPackages = async ({
   console.log(`[PackageSearch] Cached suggestions count: ${cachedFormatted.length}`);
 
   const mergeAndDedupe = (baseList, extraList) => {
-    const seen = new Set();
+    const seenTitles = new Set();
+    const seenSignatures = new Set();
     const out = [];
     for (const item of [...baseList, ...extraList]) {
-      const k = normalizeLocationText(item.title || item.slug || item.id);
-      if (!k || seen.has(k)) continue;
-      seen.add(k);
+      const tk = normalizeLocationText(item.title || item.slug || item.id);
+      const sk = buildPackageSemanticSignature(item);
+      if (!tk || seenTitles.has(tk)) continue;
+      if (sk && sk !== tk && seenSignatures.has(sk)) continue;
+      seenTitles.add(tk);
+      if (sk) seenSignatures.add(sk);
       out.push(item);
     }
-    return out;
+    return out.slice(0, 24);
   };
 
+  const targetCount = computeDynamicPackageTarget(resolvedLoc);
   let merged = mergeAndDedupe(catalogPackages, cachedFormatted);
   if (merged.length >= 6) {
+    // If country target > merged.length and we have >= 6 already, top up asynchronously in background without blocking!
+    if (
+      merged.length < targetCount &&
+      !generatorImpl &&
+      process.env.GEMINI_API_KEY?.trim() &&
+      String(process.env.AI_PACKAGE_GENERATION_ENABLED ?? 'true').toLowerCase() !== 'false'
+    ) {
+      const missing = Math.min(12, targetCount - merged.length);
+      if (missing >= 4) {
+        setImmediate(() => {
+          voyantraAi
+            .generateDestinationPackages({
+              destination: resolvedLoc.name,
+              country: resolvedLoc.country,
+              locationType: resolvedLoc.locationType || 'city',
+              count: missing,
+              excludeTitles: merged.map((m) => m.title).filter(Boolean),
+            })
+            .then(async (bgGen) => {
+              const cacheDays = Math.max(1, Number(process.env.AI_PACKAGE_CACHE_DAYS || 30));
+              const expiresAt = new Date(Date.now() + cacheDays * 24 * 60 * 60 * 1000);
+              const destSlug = normalizeLocationText(resolvedLoc.name).replace(/\s+/g, '-');
+              const usedKeys = new Set();
+              const bgDocs = [];
+              for (let idx = 0; idx < bgGen.packages.length; idx += 1) {
+                const p = bgGen.packages[idx];
+                const titleSlug = normalizeLocationText(p.title).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
+                const packageId = `ai-${destSlug}-${titleSlug}-${cacheKey.slice(0, 6)}-bg-${idx + 1}`;
+                const { primaryUrl, primaryMeta, gallery } = await resolveDestinationImagesForPackage({
+                  destination: resolvedLoc.name,
+                  country: resolvedLoc.country,
+                  imageSearchQuery: p.imageSearchQuery,
+                  attractions: p.attractions || [],
+                  index: merged.length + idx,
+                  usedKeys,
+                });
+                bgDocs.push({
+                  packageId,
+                  cacheKey,
+                  locationId: resolvedLoc.locationId || '',
+                  destination: resolvedLoc.name,
+                  normalizedDestination: normalizeLocationText(resolvedLoc.name),
+                  country: resolvedLoc.country,
+                  countryCode: resolvedLoc.countryCode || '',
+                  locationType: resolvedLoc.locationType || 'city',
+                  title: p.title,
+                  slug: `${titleSlug}-bg-${idx + 1}`,
+                  description: p.shortDescription,
+                  days: p.days,
+                  nights: p.nights,
+                  category: p.category,
+                  themes: p.themes,
+                  locations: p.locations,
+                  attractions: p.attractions,
+                  suggestedHotelCategory: p.suggestedHotelCategory,
+                  suggestedInclusions: p.suggestedInclusions,
+                  suggestedExclusions: p.suggestedExclusions,
+                  activities: p.activities,
+                  estimatedPricePerAdult: p.estimatedPricePerAdult,
+                  currency: 'INR',
+                  imageSearchQuery: p.imageSearchQuery,
+                  imageUrl: primaryUrl,
+                  imageMeta: primaryMeta,
+                  gallery,
+                  source: 'AI_GENERATED',
+                  isBookable: false,
+                  generationVersion: 'v4.4',
+                  generatedAt: new Date(),
+                  expiresAt,
+                });
+              }
+              if (bgDocs.length > 0) {
+                await AiGeneratedPackage.bulkWrite(
+                  bgDocs.map((d) => ({
+                    updateOne: { filter: { cacheKey: d.cacheKey, slug: d.slug }, update: { $set: d }, upsert: true },
+                  })),
+                  { ordered: false }
+                );
+              }
+            })
+            .catch(() => {});
+        });
+      }
+    }
+
     console.log(`[PackageSearch] Final package count: ${merged.length}`);
     return {
       packages: merged,

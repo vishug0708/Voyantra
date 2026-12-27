@@ -2937,3 +2937,142 @@ test('Phase 3 Sample Docs: ALLOW_SAMPLE_DOCUMENTS=true accepts ordinary JPG/WEBP
     else process.env.ALLOW_SAMPLE_DOCUMENTS = prevSample;
   }
 });
+
+test('Phase 4.4: Dynamic 12-24 package targets, semantic deduplication, destination label normalization, and warm-cache search timing', async () => {
+  // 1. Dynamic package targets
+  assert.equal(
+    homeService.computeDynamicPackageTarget({ name: 'Queenstown', country: 'New Zealand', locationType: 'city' }),
+    12
+  );
+  assert.equal(
+    homeService.computeDynamicPackageTarget({ name: 'Luxembourg', countryCode: 'LU', locationType: 'country' }),
+    12
+  );
+  assert.equal(
+    homeService.computeDynamicPackageTarget({ name: 'Portugal', countryCode: 'PT', locationType: 'country' }),
+    14
+  );
+  const nzTarget = homeService.computeDynamicPackageTarget({
+    name: 'New Zealand',
+    country: 'New Zealand',
+    countryCode: 'NZ',
+    locationType: 'country',
+  });
+  assert.ok(nzTarget >= 18 && nzTarget <= 24);
+
+  // 2. Destination label formatting (never "New Zealand, New Zealand")
+  assert.equal(
+    homeService.formatLocationDisplayLabel({
+      name: 'New Zealand',
+      country: 'New Zealand',
+      locationType: 'country',
+    }),
+    'New Zealand'
+  );
+  assert.equal(
+    homeService.formatLocationDisplayLabel({
+      name: 'Queenstown',
+      country: 'New Zealand',
+      locationType: 'city',
+    }),
+    'Queenstown, New Zealand'
+  );
+
+  // 3. Semantic deduplication across duration + attractions
+  const sigA = homeService.buildPackageSemanticSignature({
+    title: 'South Island Classic',
+    days: 7,
+    attractions: ['Milford Sound', 'Queenstown'],
+  });
+  const sigB = homeService.buildPackageSemanticSignature({
+    title: 'Luxury South Island Retreat',
+    days: 7,
+    attractions: ['Queenstown', 'Milford Sound'],
+  });
+  const sigC = homeService.buildPackageSemanticSignature({
+    title: 'North Island Geothermal',
+    days: 5,
+    attractions: ['Rotorua', 'Hobbiton'],
+  });
+  assert.equal(sigA, sigB);
+  assert.notEqual(sigA, sigC);
+
+  // 4. Warm-cache searchOrGenerateDestinationPackages returns 18 unique NZ packages in < 150ms
+  const origWorldFind = WorldLocation.find;
+  const origWorldFindOne = WorldLocation.findOne;
+  const origDestFind = Destination.find;
+  const origDestFindOne = Destination.findOne;
+  const origPkgFind = Package.find;
+  const origAiFind = AiGeneratedPackage.find;
+
+  const nzLocation = {
+    locationId: 'geo-nz',
+    name: 'New Zealand',
+    normalizedName: 'new zealand',
+    country: 'New Zealand',
+    countryCode: 'NZ',
+    locationType: 'country',
+    population: 5124000,
+  };
+
+  const cachedNzPackages = Array.from({ length: 18 }, (_, idx) => ({
+    packageId: `ai-nz-${idx + 1}`,
+    title: `New Zealand Adventure ${idx + 1}`,
+    destination: 'New Zealand',
+    country: 'New Zealand',
+    days: 4 + (idx % 8),
+    nights: 3 + (idx % 8),
+    attractions: [`Attraction ${idx + 1}A`, `Attraction ${idx + 1}B`],
+    estimatedPricePerAdult: 75000 + idx * 2500,
+    themes: [idx % 2 === 0 ? 'Adventure' : 'Family'],
+    isActive: true,
+    generationVersion: 'v4.4',
+  }));
+
+  WorldLocation.findOne = () => ({
+    sort: () => ({ lean: async () => nzLocation }),
+    lean: async () => nzLocation,
+  });
+  WorldLocation.find = () => ({
+    sort: () => ({
+      limit: () => ({
+        lean: async () => [nzLocation],
+      }),
+    }),
+  });
+  const emptyChain = {
+    sort: () => ({ limit: () => ({ lean: async () => [] }), lean: async () => [] }),
+    limit: () => ({ lean: async () => [] }),
+    lean: async () => [],
+  };
+  Destination.findOne = () => ({ lean: async () => null });
+  Destination.find = () => emptyChain;
+  Package.find = () => emptyChain;
+  AiGeneratedPackage.find = () => ({
+    sort: () => ({
+      limit: () => ({
+        lean: async () => cachedNzPackages,
+      }),
+      lean: async () => cachedNzPackages,
+    }),
+    lean: async () => cachedNzPackages,
+  });
+
+  try {
+    const startMs = Date.now();
+    const res = await homeService.searchOrGenerateDestinationPackages({ destination: 'New Zealand' });
+    const elapsedMs = Date.now() - startMs;
+
+    assert.equal(res.resolvedDestination, 'New Zealand');
+    assert.equal(res.resolvedCountry, 'New Zealand');
+    assert.equal(res.packages.length, 18);
+    assert.ok(elapsedMs < 150, `Expected warm-cache search < 150ms, got ${elapsedMs}ms`);
+  } finally {
+    WorldLocation.find = origWorldFind;
+    WorldLocation.findOne = origWorldFindOne;
+    Destination.find = origDestFind;
+    Destination.findOne = origDestFindOne;
+    Package.find = origPkgFind;
+    AiGeneratedPackage.find = origAiFind;
+  }
+});

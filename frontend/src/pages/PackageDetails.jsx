@@ -350,13 +350,39 @@ const PackageDetails = () => {
     }
   };
 
+  const [itineraryUndoStack, setItineraryUndoStack] = useState([]);
+
+  const pushItinerarySnapshot = () => {
+    setItineraryUndoStack((prev) => [
+      ...prev.slice(-9),
+      {
+        selectedActivitiesByDay,
+        timingRequestsByDay,
+        specialRequestsByDay,
+      },
+    ]);
+  };
+
+  const handleUndoItineraryChange = () => {
+    setItineraryUndoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1];
+      setSelectedActivitiesByDay(last.selectedActivitiesByDay || {});
+      setTimingRequestsByDay(last.timingRequestsByDay || {});
+      setSpecialRequestsByDay(last.specialRequestsByDay || {});
+      toast.success('Undid last itinerary change');
+      return prev.slice(0, -1);
+    });
+  };
+
   const handleAddActivity = (dayNum, activity) => {
+    const existingAll = Object.values(selectedActivitiesByDay).flat();
+    if (existingAll.some((a) => a.id === activity.id)) {
+      toast.error('This experience is already added to your itinerary.');
+      return;
+    }
+    pushItinerarySnapshot();
     setSelectedActivitiesByDay((prev) => {
-      const existingAll = Object.values(prev).flat();
-      if (existingAll.some((a) => a.id === activity.id)) {
-        toast.error('This experience is already added to your itinerary.');
-        return prev;
-      }
       const dayList = prev[dayNum] || [];
       toast.success(`Added "${activity.name}" to Day ${dayNum}`);
       return { ...prev, [dayNum]: [...dayList, activity] };
@@ -364,6 +390,7 @@ const PackageDetails = () => {
   };
 
   const handleRemoveActivity = (dayNum, activityId) => {
+    pushItinerarySnapshot();
     setSelectedActivitiesByDay((prev) => {
       const nextDay = (prev[dayNum] || []).filter((a) => a.id !== activityId);
       toast.success('Removed optional activity');
@@ -382,6 +409,7 @@ const PackageDetails = () => {
   };
 
   const handleResetDay = (dayNum) => {
+    pushItinerarySnapshot();
     setSelectedActivitiesByDay((prev) => {
       const copy = { ...prev };
       delete copy[dayNum];
@@ -722,32 +750,83 @@ const PackageDetails = () => {
                 />
               )}
 
-              {activeTab === 'itinerary' && (
-                <ItineraryTab
-                  itineraryDays={itineraryDays}
-                  optionalActivities={optionalActivities}
-                  selectedActivitiesByDay={selectedActivitiesByDay}
-                  timingRequestsByDay={timingRequestsByDay}
-                  specialRequestsByDay={specialRequestsByDay}
-                  totalTravellers={pricing.totalTravellers}
-                  selectedVehicleName={pricing.selectedVehicleName}
-                  onAddActivity={handleAddActivity}
-                  onRemoveActivity={handleRemoveActivity}
-                  onTimingChange={(day, val) =>
-                    setTimingRequestsByDay((p) => ({ ...p, [day]: val }))
-                  }
-                  onSpecialRequestChange={(day, val) =>
-                    setSpecialRequestsByDay((p) => ({ ...p, [day]: val }))
-                  }
-                  onResetDay={handleResetDay}
-                  onResetAllItinerary={() => {
-                    setSelectedActivitiesByDay({});
-                    setTimingRequestsByDay({});
-                    setSpecialRequestsByDay({});
-                    toast.success('Itinerary restored to default');
-                  }}
-                />
-              )}
+              {activeTab === 'itinerary' && (() => {
+                const normalizeActText = (str) =>
+                  String(str || '')
+                    .toLowerCase()
+                    .replace(/\b(evening|morning|afternoon|full day|half day|private|guided|tour|experience|trip|visit|with|and|the|in|at|to|of|dubai|goa|bali|singapore|thailand|vietnam|qatar|doha|switzerland|new zealand)\b/g, ' ')
+                    .replace(/[^a-z0-9\s]/g, ' ')
+                    .replace(/\s+/g, ' ')
+                    .trim();
+
+                const includedCorpus = (itineraryDays || [])
+                  .map((d) =>
+                    [
+                      d.title,
+                      d.morning,
+                      d.afternoon,
+                      d.evening,
+                      ...(Array.isArray(d.highlights) ? d.highlights : []),
+                      ...(Array.isArray(d.activities) ? d.activities.map((a) => (typeof a === 'string' ? a : a?.name || a?.title)) : []),
+                    ]
+                      .filter(Boolean)
+                      .join(' ')
+                  )
+                  .join(' ')
+                  .toLowerCase();
+
+                const filteredOptionalActivities = (optionalActivities || []).filter((act) => {
+                  const norm = normalizeActText(act?.name || act?.title);
+                  if (!norm || norm.length < 4) return true;
+                  const tokens = norm.split(' ').filter((t) => t.length >= 3);
+                  if (tokens.length === 0) return true;
+                  // Exclude if all significant tokens already appear in the included day-wise itinerary
+                  const matchedTokens = tokens.filter((t) => includedCorpus.includes(t));
+                  return matchedTokens.length < tokens.length;
+                });
+
+                return (
+                  <>
+                    {itineraryUndoStack.length > 0 && (
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '10px' }}>
+                        <button
+                          type="button"
+                          className="btn-outline-teal"
+                          onClick={handleUndoItineraryChange}
+                          style={{ padding: '6px 12px', fontSize: '0.82rem' }}
+                        >
+                          Undo Last Change
+                        </button>
+                      </div>
+                    )}
+                    <ItineraryTab
+                      itineraryDays={itineraryDays}
+                      optionalActivities={filteredOptionalActivities}
+                      selectedActivitiesByDay={selectedActivitiesByDay}
+                      timingRequestsByDay={timingRequestsByDay}
+                      specialRequestsByDay={specialRequestsByDay}
+                      totalTravellers={pricing.totalTravellers}
+                      selectedVehicleName={pricing.selectedVehicleName}
+                      onAddActivity={handleAddActivity}
+                      onRemoveActivity={handleRemoveActivity}
+                      onTimingChange={(day, val) =>
+                        setTimingRequestsByDay((p) => ({ ...p, [day]: val }))
+                      }
+                      onSpecialRequestChange={(day, val) =>
+                        setSpecialRequestsByDay((p) => ({ ...p, [day]: val }))
+                      }
+                      onResetDay={handleResetDay}
+                      onResetAllItinerary={() => {
+                        pushItinerarySnapshot();
+                        setSelectedActivitiesByDay({});
+                        setTimingRequestsByDay({});
+                        setSpecialRequestsByDay({});
+                        toast.success('Itinerary restored to default');
+                      }}
+                    />
+                  </>
+                );
+              })()}
 
               {activeTab === 'stay-transfers' && (
                 <StayAndTransfersTab

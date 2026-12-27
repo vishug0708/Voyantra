@@ -1210,7 +1210,7 @@ const TripResults = () => {
                   ? 'Vietnam'
                   : destLower === 'goa'
                     ? 'Goa, India'
-                    : destination;
+                    : titleCasedDest;
   const isInternational =
     isDubai ||
     isAbuDhabi ||
@@ -1225,13 +1225,20 @@ const TripResults = () => {
   const totalTravellers = adults + children + infants;
   const guestSummary = `${totalTravellers} ${totalTravellers === 1 ? 'Traveller' : 'Travellers'}`;
 
+  const searchVisibleKey = `${destination}:${currentPageParam}`;
+  const [visibleLimitState, setVisibleLimitState] = useState({ key: searchVisibleKey, limit: 12 });
+  const visibleLimit = visibleLimitState.key === searchVisibleKey ? visibleLimitState.limit : 12;
+
   const PAGE_SIZE = 12;
   const totalPages = Math.max(1, Math.ceil(filteredAndSorted.length / PAGE_SIZE));
   const safePage = Math.min(currentPageParam, totalPages);
   const paginatedPackages = useMemo(() => {
+    if (safePage === 1) {
+      return filteredAndSorted.slice(0, Math.min(visibleLimit, 24));
+    }
     const start = (safePage - 1) * PAGE_SIZE;
     return filteredAndSorted.slice(start, start + PAGE_SIZE);
-  }, [filteredAndSorted, safePage]);
+  }, [filteredAndSorted, safePage, visibleLimit]);
 
   const setPageInUrl = (nextPage) => {
     const next = new URLSearchParams(searchParams);
@@ -1776,7 +1783,24 @@ const TripResults = () => {
                   })}
                 </div>
 
-                {totalPages > 1 && (
+                {safePage === 1 && filteredAndSorted.length > visibleLimit && visibleLimit < 24 && (
+                  <div style={{ display: 'flex', justifyContent: 'center', margin: '20px 0 8px' }}>
+                    <button
+                      type="button"
+                      className="btn-outline-teal"
+                      onClick={() =>
+                        setVisibleLimitState({
+                          key: searchVisibleKey,
+                          limit: Math.min(24, filteredAndSorted.length),
+                        })
+                      }
+                    >
+                      Load More Packages ({Math.min(24, filteredAndSorted.length) - visibleLimit} more)
+                    </button>
+                  </div>
+                )}
+
+                {totalPages > 1 && visibleLimit <= PAGE_SIZE && (
                   <nav className="voy-pagination-bar" aria-label="Results pagination">
                     <button
                       type="button"
