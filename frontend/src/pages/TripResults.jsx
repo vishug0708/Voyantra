@@ -31,7 +31,6 @@ import { BALI_IMAGE_BY_SLUG, BALI_REFERENCE_PACKAGES } from '../data/baliTripsFi
 import { VIETNAM_IMAGE_BY_SLUG, VIETNAM_REFERENCE_PACKAGES } from '../data/vietnamTripsFixture';
 import { cardImage } from '../voyantraCardImages.js';
 import { assetUrl, HERO_IMAGES } from '../data/catalogData';
-import Loader from './components/common/Loader';
 import './TripResults.css';
 
 const TRIP_STYLES = [
@@ -425,22 +424,26 @@ const mapApiPackage = (pkg, index) => {
     badge: `${pkg.duration_days}D/${pkg.duration_nights}N`,
     durationDays: Number(pkg.duration_days || 1),
     actualNights: Number(pkg.duration_nights || 0),
-    rating: Number(pkg.rating || 4.8),
-    reviewsCount: Number(pkg.reviews_count || 0),
+    rating: pkg.source === 'AI_GENERATED' ? null : Number(pkg.rating || 4.8),
+    reviewsCount: pkg.source === 'AI_GENERATED' ? 0 : Number(pkg.reviews_count || 0),
     inclusions: inclusions.length ? inclusions : ['Stay', 'Meals', 'Transfers'],
     pricePerPerson: Number(pkg.base_price || 0),
     image: fallbackImg,
-    starRatingCategory: '4 Star',
+    starRatingCategory: pkg.suggestedHotelCategory ? `${pkg.suggestedHotelCategory} Star` : '4 Star',
     stayTransfers: [
       ...(joined.includes('flight') ? ['Flights Included'] : []),
-      ...(joined.includes('hotel') || joined.includes('stay') ? ['Hotel Included', 'Luxury Hotel'] : []),
+      ...(joined.includes('hotel') || joined.includes('stay') || joined.includes('accommodation')
+        ? ['Hotel Included', 'Luxury Hotel']
+        : []),
       ...(joined.includes('airport') ? ['Airport Transfers'] : []),
       ...(joined.includes('private cab') ? ['Private Cab'] : []),
       ...(joined.includes('guide') ? ['Local Guide'] : []),
     ],
-    attractions: [],
-    themes: [pkg.trip_style || 'Beachfront'],
+    attractions: Array.isArray(pkg.attractions) ? pkg.attractions : [],
+    themes: Array.isArray(pkg.themes) && pkg.themes.length ? pkg.themes : [pkg.trip_style || 'Beachfront'],
     isSample: false,
+    isAiGenerated: pkg.source === 'AI_GENERATED',
+    isBookable: pkg.source === 'AI_GENERATED' ? false : pkg.isBookable !== false,
   };
 };
 
@@ -724,6 +727,8 @@ const TripResults = () => {
   const [usingSampleFixture, setUsingSampleFixture] = useState(false);
   const [generationRequired, setGenerationRequired] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingPhaseTwo, setLoadingPhaseTwo] = useState(false);
+  const [pollTick, setPollTick] = useState(0);
   const [error, setError] = useState('');
 
   const [filters, setFilters] = useState(() => createInitialFilters(filterConfig));
@@ -793,6 +798,7 @@ const TripResults = () => {
   const fetchResults = useCallback(
     async (signal, showSpinner = false) => {
       if (showSpinner) setLoading(true);
+      setLoadingPhaseTwo(false);
       setError('');
       const destKey = destination.trim().toLowerCase();
 
@@ -848,6 +854,7 @@ const TripResults = () => {
         const res = await api.get('/trips/search', {
           params: {
             destination,
+            ...(travelDate ? { travelDate } : {}),
             ...(countryParam ? { country: countryParam } : {}),
             ...(countryCodeParam ? { countryCode: countryCodeParam } : {}),
             ...(locationTypeParam ? { locationType: locationTypeParam } : {}),
@@ -860,6 +867,16 @@ const TripResults = () => {
           setPackages(rows);
           setUsingSampleFixture(false);
           setGenerationRequired(false);
+        } else if (res.data?.generationStatus === 'in_progress') {
+          setTimeout(() => {
+            if (!signal?.aborted) setPollTick((t) => t + 1);
+          }, 2500);
+          return;
+        } else if (res.data?.generationStatus === 'rate_limited' || res.data?.generationStatus === 'generation_failed') {
+          setPackages([]);
+          setUsingSampleFixture(false);
+          setGenerationRequired(true);
+          setError('We are currently busy planning trips for this destination. Please retry in a moment.');
         } else if (destKey === 'dubai') {
           setPackages(DUBAI_REFERENCE_PACKAGES);
           setUsingSampleFixture(true);
@@ -909,7 +926,7 @@ const TripResults = () => {
         setLoading(false);
       }
     },
-    [destination, countryParam, countryCodeParam, locationTypeParam, locationIdParam, demoMode]
+    [destination, travelDate, countryParam, countryCodeParam, locationTypeParam, locationIdParam, demoMode]
   );
 
   useEffect(() => {
@@ -936,7 +953,13 @@ const TripResults = () => {
     const controller = new AbortController();
     void Promise.resolve().then(() => fetchResults(controller.signal, false));
     return () => controller.abort();
-  }, [fetchResults]);
+  }, [fetchResults, pollTick]);
+
+  useEffect(() => {
+    if (!loading) return undefined;
+    const timer = setTimeout(() => setLoadingPhaseTwo(true), 2200);
+    return () => clearTimeout(timer);
+  }, [loading]);
 
   // Body scroll lock, focus trap, Escape key & focus restoration ONLY when dialog/drawer is open
   const anyDialogOpen =
@@ -1520,7 +1543,26 @@ const TripResults = () => {
             </div>
 
             {loading ? (
-              <Loader message={`Finding escapes in ${displayDestination}...`} />
+              <div className="voy-state-box" style={{ textAlign: 'left' }}>
+                <p style={{ fontWeight: 700, color: '#00484b', marginBottom: 14 }}>
+                  {loadingPhaseTwo
+                    ? 'Finding experiences for your journey...'
+                    : `Planning your trip to ${displayDestination}...`}
+                </p>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 16 }}>
+                  {[1, 2, 3, 4].map((n) => (
+                    <div
+                      key={n}
+                      style={{
+                        height: 240,
+                        borderRadius: 12,
+                        background: 'linear-gradient(90deg, #f0f2f1 25%, #e6eae9 50%, #f0f2f1 75%)',
+                        border: '1px solid #e2e5e4',
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
             ) : error ? (
               <div className="voy-state-box">
                 <h3>Unable to load packages</h3>
@@ -1612,13 +1654,21 @@ const TripResults = () => {
                             {pkg.country ? `, ${pkg.country}` : ''}
                           </p>
 
-                          <div className="voy-result-rating-row">
-                            <span className="voy-rating-score">{pkg.rating.toFixed(1)}</span>
-                            <span className="voy-rating-star" aria-hidden="true">
-                              <Star size={13} fill="currentColor" />
-                            </span>
-                            <span className="voy-rating-reviews">({pkg.reviewsCount} reviews)</span>
-                          </div>
+                          {pkg.rating !== null && pkg.rating !== undefined ? (
+                            <div className="voy-result-rating-row">
+                              <span className="voy-rating-score">{pkg.rating.toFixed(1)}</span>
+                              <span className="voy-rating-star" aria-hidden="true">
+                                <Star size={13} fill="currentColor" />
+                              </span>
+                              <span className="voy-rating-reviews">({pkg.reviewsCount} reviews)</span>
+                            </div>
+                          ) : (
+                            <div className="voy-result-rating-row">
+                              <span className="voy-rating-reviews" style={{ color: '#00484b', fontWeight: 600 }}>
+                                Suggested itinerary · {pkg.starRatingCategory}
+                              </span>
+                            </div>
+                          )}
 
                           {isBali && pkg.staySummary && (
                             <p className="voy-bali-stay-summary">{pkg.staySummary}</p>
@@ -1655,7 +1705,9 @@ const TripResults = () => {
                                 <strong className="voy-price-amount">
                                   ₹{Number(pkg.pricePerPerson).toLocaleString('en-IN')}
                                 </strong>
-                                <span className="voy-price-unit">/ person</span>
+                                <span className="voy-price-unit">
+                                  {pkg.isAiGenerated ? ' est. / person' : '/ person'}
+                                </span>
                               </div>
                               {isBali && (
                                 <span className="voy-bali-party-total">
@@ -1683,7 +1735,7 @@ const TripResults = () => {
                               className="voy-book-cta-btn"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              View Details &amp; Book
+                              {pkg.isAiGenerated ? 'View Details' : 'View Details & Book'}
                             </Link>
                           </div>
                         </div>

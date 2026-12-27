@@ -40,17 +40,19 @@ export const searchTrips = async (req, res, next) => {
       countryCode,
       locationType,
       locationId,
+      travelDate,
       tripStyle,
       category,
       region,
       days,
     } = req.query;
-    const results = await homeService.searchPackages({
+    const outcome = await homeService.searchOrGenerateDestinationPackages({
       destination,
       country,
       countryCode,
       locationType,
       locationId,
+      travelDate,
       tripStyle,
       category,
       region,
@@ -59,8 +61,10 @@ export const searchTrips = async (req, res, next) => {
     });
     res.json({
       success: true,
-      data: results,
-      generationRequired: results.length === 0,
+      data: outcome.packages,
+      source: outcome.source,
+      generationStatus: outcome.generationStatus,
+      generationRequired: outcome.generationRequired,
       location: {
         destination: String(destination || '').trim(),
         country: String(country || '').trim(),

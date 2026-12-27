@@ -164,4 +164,123 @@ function mount(app,{db,lookup,guard,run}){
  app.get('/api/packages/:id/ai-details',guard,handle(get))
  app.post('/api/packages/:id/preview-quote',guard,handle((p,req)=>quote(p,req.body)))
 }
-module.exports={prepare,generate,service,mongoCache,catalogLookup,quote,mount,safe}
+const intType={type:'integer'}
+const numType={type:'number'}
+const packageListSchema=obj({
+ destination:str,
+ country:str,
+ packages:list(obj({
+  title:str,
+  shortDescription:str,
+  days:intType,
+  nights:intType,
+  category:str,
+  themes:list(str),
+  locations:list(str),
+  attractions:list(str),
+  suggestedHotelCategory:intType,
+  suggestedInclusions:list(str),
+  suggestedExclusions:list(str),
+  activities:list(str),
+  estimatedPricePerAdult:numType,
+  currency:str,
+  imageSearchQuery:str
+ }))
+})
+
+function validateGeneratedPackages(raw,expected){
+ if(!raw||typeof raw!=='object'||!Array.isArray(raw.packages)||raw.packages.length===0)throw Error('invalid_package_list')
+ const seenTitles=new Set()
+ const validPackages=[]
+ for(const item of raw.packages){
+  if(!item||typeof item!=='object')continue
+  const title=String(item.title||'').trim()
+  const desc=String(item.shortDescription||'').trim()
+  const days=Number(item.days)
+  const nights=Number(item.nights)
+  const price=Math.round(Number(item.estimatedPricePerAdult||0))
+  if(!title||title.length>140||/[<>]/.test(title))continue
+  if(!desc||desc.length>500||/[<>]/.test(desc))continue
+  if(!Number.isInteger(days)||days<2||days>15||nights!==days-1)continue
+  if(!Number.isFinite(price)||price<1000||price>2500000)continue
+  const normTitle=title.toLowerCase().replace(/\s+/g,' ')
+  if(seenTitles.has(normTitle))continue
+  seenTitles.add(normTitle)
+  const cat=String(item.category||'City Explorer').trim().slice(0,60)
+  const hotelCat=Math.min(5,Math.max(2,Math.round(Number(item.suggestedHotelCategory||3))))
+  const cleanArr=a=>Array.isArray(a)?a.map(v=>String(v||'').trim()).filter(v=>v&&v.length<=120&&!/[<>]/.test(v)).slice(0,8):[]
+  validPackages.push({
+   title,
+   shortDescription:desc,
+   days,
+   nights,
+   category:cat,
+   themes:cleanArr(item.themes),
+   locations:cleanArr(item.locations).length?cleanArr(item.locations):[expected.destination],
+   attractions:cleanArr(item.attractions),
+   suggestedHotelCategory:hotelCat,
+   suggestedInclusions:cleanArr(item.suggestedInclusions).length?cleanArr(item.suggestedInclusions):['Accommodation','Breakfast','Local sightseeing'],
+   suggestedExclusions:cleanArr(item.suggestedExclusions).length?cleanArr(item.suggestedExclusions):['Flights','Personal expenses'],
+   activities:cleanArr(item.activities),
+   estimatedPricePerAdult:price,
+   currency:'INR',
+   imageSearchQuery:String(item.imageSearchQuery||`${expected.destination} ${expected.country}`).trim().slice(0,120)
+  })
+ }
+ if(!validPackages.length)throw Error('invalid_package_list')
+ return {destination:expected.destination,country:expected.country,packages:validPackages.slice(0,expected.count||12)}
+}
+
+async function generateDestinationPackages(input,options={}){
+ const key=process.env.GEMINI_API_KEY?.trim()
+ if(!key)throw Error('missing_key')
+ const activeModel=process.env.GEMINI_MODEL||model
+ const count=Math.min(12,Math.max(1,Number(input?.count||process.env.AI_PACKAGE_COUNT||12)))
+ const timeoutMs=Math.min(60000,Math.max(10000,Number(options.timeoutMs||process.env.AI_PACKAGE_TIMEOUT_MS||45000)))
+ const fetchFn=options.fetchImpl||fetch
+ const maxRetries=Math.min(3,Math.max(1,Number(options.maxRetries||2)))
+ const context={
+  destination:String(input?.destination||'').trim().slice(0,120),
+  country:String(input?.country||'').trim().slice(0,120),
+  locationType:String(input?.locationType||'city').trim(),
+  season:String(input?.season||'').trim().slice(0,40),
+  count
+ }
+ if(!context.destination||!context.country)throw Error('invalid_destination_context')
+ const prompt=[
+  `Generate up to ${count} distinct, realistic travel package summaries in INR for ${context.destination}, ${context.country} (${context.locationType}).`,
+  'Diversify categories (Budget Escape, City Explorer, Family Holiday, Honeymoon Special, Adventure Experience, Luxury Retreat, Heritage Tour, Nature and Wildlife, Cultural Discovery, Food and Shopping, Relaxation and Wellness, Complete Destination Explorer) and vary durations (2-15 days, nights = days - 1).',
+  'Adapt strictly to real geography and climate (no beach activities for landlocked cities, no snow activities for tropical lowlands).',
+  'Do NOT invent customer ratings, review counts, travel agency names, confirmed hotel bookings, flight prices, or discounts. Return valid JSON only.',
+  JSON.stringify(context)
+ ].join('\n')
+
+ let lastErr=null
+ for(let attempt=1;attempt<=maxRetries;attempt+=1){
+  try{
+   const res=await fetchFn('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(activeModel)+':generateContent',{
+    method:'POST',
+    signal:AbortSignal.timeout(timeoutMs),
+    headers:{'Content-Type':'application/json','x-goog-api-key':key},
+    body:JSON.stringify({
+     contents:[{role:'user',parts:[{text:prompt}]}],
+     generationConfig:{responseMimeType:'application/json',responseJsonSchema:packageListSchema}
+    })
+   })
+   if(res.status===429)throw Error('gemini_rate_limited')
+   if(!res.ok)throw Error('gemini_http_'+res.status)
+   const body=await res.json()
+   const out=body.candidates?.[0]
+   if(out?.finishReason!=='STOP')throw Error('incomplete_draft')
+   const rawText=out.content.parts.filter(v=>!v.thought).map(v=>v.text).join('')
+   return validateGeneratedPackages(JSON.parse(rawText),context)
+  }catch(e){
+   lastErr=e
+   if(e.message==='gemini_rate_limited'||e.message==='missing_key'||attempt===maxRetries)throw e
+   await new Promise(r=>setTimeout(r,500*attempt))
+  }
+ }
+ throw lastErr||Error('request_failed')
+}
+
+module.exports={prepare,generate,generateDestinationPackages,validateGeneratedPackages,service,mongoCache,catalogLookup,quote,mount,safe}

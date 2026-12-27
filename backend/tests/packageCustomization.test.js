@@ -10,6 +10,9 @@ import {
 import * as bookingService from '../services/bookingService.js';
 import * as homeService from '../services/homeService.js';
 import mongoose, {
+  AiDailyQuota,
+  AiGeneratedPackage,
+  AiGenerationLock,
   Booking,
   BookingCounter,
   BookingQuote,
@@ -387,6 +390,226 @@ test('Phase 4.1: Worldwide destination suggestions rank exact/package/prefix/pop
     Destination.find = origDestFind;
     WorldLocation.estimatedDocumentCount = origWorldCount;
     WorldLocation.find = origWorldFind;
+  }
+});
+
+test('Phase 4.2: Automatic AI package generation, caching, lock deduplication, rate limit, and Phase 2 lookup (mocked Gemini)', async () => {
+  const { createRequire } = await import('module');
+  const req = createRequire(import.meta.url);
+  const voyantraAi = req('../voyantra-ai/index.cjs');
+
+  // 1. Validate mocked Gemini HTTP 200 & 429 handling
+  const prevKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'mock_gemini_key';
+
+  try {
+    const mockFetch200 = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [
+          {
+            finishReason: 'STOP',
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    destination: 'Tokyo',
+                    country: 'Japan',
+                    packages: [
+                      {
+                        title: 'Tokyo City Explorer',
+                        shortDescription: 'Explore Tokyo shrines and modern districts.',
+                        days: 5,
+                        nights: 4,
+                        category: 'City Explorer',
+                        themes: ['Family', 'Culture'],
+                        locations: ['Tokyo'],
+                        attractions: ['Asakusa', 'Shibuya'],
+                        suggestedHotelCategory: 3,
+                        suggestedInclusions: ['Accommodation', 'Breakfast'],
+                        suggestedExclusions: ['Flights'],
+                        activities: ['City sightseeing'],
+                        estimatedPricePerAdult: 69999,
+                        currency: 'INR',
+                        imageSearchQuery: 'Tokyo skyline Japan',
+                      },
+                      {
+                        title: 'Tokyo Honeymoon Special',
+                        shortDescription: 'Romantic Tokyo & Hakone getaway.',
+                        days: 7,
+                        nights: 6,
+                        category: 'Honeymoon Special',
+                        themes: ['Honeymoon'],
+                        locations: ['Tokyo'],
+                        attractions: ['Tokyo Tower', 'Odaiba'],
+                        suggestedHotelCategory: 4,
+                        suggestedInclusions: ['Accommodation', 'Breakfast'],
+                        suggestedExclusions: ['Flights'],
+                        activities: ['Bay cruise'],
+                        estimatedPricePerAdult: 94999,
+                        currency: 'INR',
+                        imageSearchQuery: 'Tokyo evening skyline',
+                      },
+                    ],
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    });
+
+    const genRes = await voyantraAi.generateDestinationPackages(
+      { destination: 'Tokyo', country: 'Japan', locationType: 'city', count: 12 },
+      { fetchImpl: mockFetch200 }
+    );
+    assert.equal(genRes.packages.length, 2);
+    assert.equal(genRes.packages[0].nights, genRes.packages[0].days - 1);
+
+    await assert.rejects(
+      () =>
+        voyantraAi.generateDestinationPackages(
+          { destination: 'Tokyo', country: 'Japan' },
+          { fetchImpl: async () => ({ ok: false, status: 429 }), maxRetries: 1 }
+        ),
+      /gemini_rate_limited/
+    );
+  } finally {
+    if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevKey;
+  }
+
+  // 2. Orchestration: catalog check -> world_locations resolve -> lock -> cache -> Phase 2 lookup
+  const origPkgCount = Package.estimatedDocumentCount;
+  const origPkgFindOne = Package.findOne;
+  const origDestCount = Destination.estimatedDocumentCount;
+  const origWorldFindOne = WorldLocation.findOne;
+  const origAiFind = AiGeneratedPackage.find;
+  const origAiFindOne = AiGeneratedPackage.findOne;
+  const origAiBulk = AiGeneratedPackage.bulkWrite;
+  const origLockFindById = AiGenerationLock.findById;
+  const origLockUpdate = AiGenerationLock.findOneAndUpdate;
+  const origLockUpOne = AiGenerationLock.updateOne;
+  const origQuotaUpdate = AiDailyQuota.findOneAndUpdate;
+
+  let storedAiDocs = [];
+  let lockDoc = null;
+  let geminiCalls = 0;
+
+  Package.estimatedDocumentCount = async () => 0;
+  Package.findOne = () => ({ lean: async () => null });
+  Destination.estimatedDocumentCount = async () => 0;
+  WorldLocation.findOne = () => ({
+    sort: () => ({
+      lean: async () => ({
+        locationId: 'geo-1850147',
+        name: 'Tokyo',
+        country: 'Japan',
+        countryCode: 'JP',
+        locationType: 'city',
+      }),
+    }),
+  });
+  AiGeneratedPackage.find = () => ({
+    sort: () => ({
+      lean: async () => storedAiDocs,
+    }),
+  });
+  AiGeneratedPackage.findOne = (q) => ({
+    lean: async () =>
+      storedAiDocs.find((d) =>
+        (q?.$or || []).some((c) => c.packageId === d.packageId || c.slug === d.slug)
+      ) || null,
+  });
+  AiGeneratedPackage.bulkWrite = async (ops) => {
+    storedAiDocs = ops.map((op) => op.updateOne.update.$set);
+    return { ok: 1 };
+  };
+  AiGenerationLock.findById = () => ({ lean: async () => lockDoc });
+  AiGenerationLock.findOneAndUpdate = async (_f, u) => {
+    lockDoc = { _id: 'lock', ...u.$set };
+    return lockDoc;
+  };
+  AiGenerationLock.updateOne = async (_f, u) => {
+    if (lockDoc) lockDoc = { ...lockDoc, ...u.$set };
+  };
+  AiDailyQuota.findOneAndUpdate = () => ({
+    lean: async () => ({ _id: '2026-12-27', count: 1 }),
+  });
+
+  try {
+    const first = await homeService.searchOrGenerateDestinationPackages({
+      destination: 'Tokyo',
+      country: 'Japan',
+      locationType: 'city',
+      generatorImpl: async () => {
+        geminiCalls += 1;
+        return {
+          destination: 'Tokyo',
+          country: 'Japan',
+          packages: [
+            {
+              title: 'Tokyo City Explorer',
+              shortDescription: 'Explore Tokyo shrines and modern districts.',
+              days: 5,
+              nights: 4,
+              category: 'City Explorer',
+              themes: ['Family'],
+              locations: ['Tokyo'],
+              attractions: ['Asakusa'],
+              suggestedHotelCategory: 3,
+              suggestedInclusions: ['Accommodation', 'Breakfast'],
+              suggestedExclusions: ['Flights'],
+              activities: ['City sightseeing'],
+              estimatedPricePerAdult: 69999,
+              currency: 'INR',
+              imageSearchQuery: 'Tokyo skyline',
+            },
+          ],
+        };
+      },
+    });
+
+    assert.equal(first.source, 'ai_generated');
+    assert.equal(first.packages.length, 1);
+    assert.equal(first.packages[0].source, 'AI_GENERATED');
+    assert.equal(first.packages[0].isBookable, false);
+    assert.equal(geminiCalls, 1);
+
+    // Repeated search hits MongoDB cache (zero additional Gemini calls)
+    const second = await homeService.searchOrGenerateDestinationPackages({
+      destination: 'Tokyo',
+      country: 'Japan',
+      locationType: 'city',
+      generatorImpl: async () => {
+        geminiCalls += 1;
+        return { packages: [] };
+      },
+    });
+    assert.equal(second.source, 'ai_cache');
+    assert.equal(second.packages.length, 1);
+    assert.equal(geminiCalls, 1);
+
+    // Phase 2 package details lookup resolves AI package by packageId
+    const { fetchDatabasePackageByIdOrSlug } = await import('../services/packageCustomizationService.js');
+    const detailPkg = await fetchDatabasePackageByIdOrSlug(first.packages[0].id);
+    assert.equal(detailPkg.isAiGenerated, true);
+    assert.equal(detailPkg.isBookable, false);
+    assert.equal(detailPkg.base_price, 69999);
+  } finally {
+    Package.estimatedDocumentCount = origPkgCount;
+    Package.findOne = origPkgFindOne;
+    Destination.estimatedDocumentCount = origDestCount;
+    WorldLocation.findOne = origWorldFindOne;
+    AiGeneratedPackage.find = origAiFind;
+    AiGeneratedPackage.findOne = origAiFindOne;
+    AiGeneratedPackage.bulkWrite = origAiBulk;
+    AiGenerationLock.findById = origLockFindById;
+    AiGenerationLock.findOneAndUpdate = origLockUpdate;
+    AiGenerationLock.updateOne = origLockUpOne;
+    AiDailyQuota.findOneAndUpdate = origQuotaUpdate;
   }
 });
 
@@ -1003,6 +1226,226 @@ test('Phase 4.1: Worldwide destination suggestions rank exact/package/prefix/pop
   }
 });
 
+test('Phase 4.2: Automatic AI package generation, caching, lock deduplication, rate limit, and Phase 2 lookup (mocked Gemini)', async () => {
+  const { createRequire } = await import('module');
+  const req = createRequire(import.meta.url);
+  const voyantraAi = req('../voyantra-ai/index.cjs');
+
+  // 1. Validate mocked Gemini HTTP 200 & 429 handling
+  const prevKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'mock_gemini_key';
+
+  try {
+    const mockFetch200 = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [
+          {
+            finishReason: 'STOP',
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    destination: 'Tokyo',
+                    country: 'Japan',
+                    packages: [
+                      {
+                        title: 'Tokyo City Explorer',
+                        shortDescription: 'Explore Tokyo shrines and modern districts.',
+                        days: 5,
+                        nights: 4,
+                        category: 'City Explorer',
+                        themes: ['Family', 'Culture'],
+                        locations: ['Tokyo'],
+                        attractions: ['Asakusa', 'Shibuya'],
+                        suggestedHotelCategory: 3,
+                        suggestedInclusions: ['Accommodation', 'Breakfast'],
+                        suggestedExclusions: ['Flights'],
+                        activities: ['City sightseeing'],
+                        estimatedPricePerAdult: 69999,
+                        currency: 'INR',
+                        imageSearchQuery: 'Tokyo skyline Japan',
+                      },
+                      {
+                        title: 'Tokyo Honeymoon Special',
+                        shortDescription: 'Romantic Tokyo & Hakone getaway.',
+                        days: 7,
+                        nights: 6,
+                        category: 'Honeymoon Special',
+                        themes: ['Honeymoon'],
+                        locations: ['Tokyo'],
+                        attractions: ['Tokyo Tower', 'Odaiba'],
+                        suggestedHotelCategory: 4,
+                        suggestedInclusions: ['Accommodation', 'Breakfast'],
+                        suggestedExclusions: ['Flights'],
+                        activities: ['Bay cruise'],
+                        estimatedPricePerAdult: 94999,
+                        currency: 'INR',
+                        imageSearchQuery: 'Tokyo evening skyline',
+                      },
+                    ],
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    });
+
+    const genRes = await voyantraAi.generateDestinationPackages(
+      { destination: 'Tokyo', country: 'Japan', locationType: 'city', count: 12 },
+      { fetchImpl: mockFetch200 }
+    );
+    assert.equal(genRes.packages.length, 2);
+    assert.equal(genRes.packages[0].nights, genRes.packages[0].days - 1);
+
+    await assert.rejects(
+      () =>
+        voyantraAi.generateDestinationPackages(
+          { destination: 'Tokyo', country: 'Japan' },
+          { fetchImpl: async () => ({ ok: false, status: 429 }), maxRetries: 1 }
+        ),
+      /gemini_rate_limited/
+    );
+  } finally {
+    if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevKey;
+  }
+
+  // 2. Orchestration: catalog check -> world_locations resolve -> lock -> cache -> Phase 2 lookup
+  const origPkgCount = Package.estimatedDocumentCount;
+  const origPkgFindOne = Package.findOne;
+  const origDestCount = Destination.estimatedDocumentCount;
+  const origWorldFindOne = WorldLocation.findOne;
+  const origAiFind = AiGeneratedPackage.find;
+  const origAiFindOne = AiGeneratedPackage.findOne;
+  const origAiBulk = AiGeneratedPackage.bulkWrite;
+  const origLockFindById = AiGenerationLock.findById;
+  const origLockUpdate = AiGenerationLock.findOneAndUpdate;
+  const origLockUpOne = AiGenerationLock.updateOne;
+  const origQuotaUpdate = AiDailyQuota.findOneAndUpdate;
+
+  let storedAiDocs = [];
+  let lockDoc = null;
+  let geminiCalls = 0;
+
+  Package.estimatedDocumentCount = async () => 0;
+  Package.findOne = () => ({ lean: async () => null });
+  Destination.estimatedDocumentCount = async () => 0;
+  WorldLocation.findOne = () => ({
+    sort: () => ({
+      lean: async () => ({
+        locationId: 'geo-1850147',
+        name: 'Tokyo',
+        country: 'Japan',
+        countryCode: 'JP',
+        locationType: 'city',
+      }),
+    }),
+  });
+  AiGeneratedPackage.find = () => ({
+    sort: () => ({
+      lean: async () => storedAiDocs,
+    }),
+  });
+  AiGeneratedPackage.findOne = (q) => ({
+    lean: async () =>
+      storedAiDocs.find((d) =>
+        (q?.$or || []).some((c) => c.packageId === d.packageId || c.slug === d.slug)
+      ) || null,
+  });
+  AiGeneratedPackage.bulkWrite = async (ops) => {
+    storedAiDocs = ops.map((op) => op.updateOne.update.$set);
+    return { ok: 1 };
+  };
+  AiGenerationLock.findById = () => ({ lean: async () => lockDoc });
+  AiGenerationLock.findOneAndUpdate = async (_f, u) => {
+    lockDoc = { _id: 'lock', ...u.$set };
+    return lockDoc;
+  };
+  AiGenerationLock.updateOne = async (_f, u) => {
+    if (lockDoc) lockDoc = { ...lockDoc, ...u.$set };
+  };
+  AiDailyQuota.findOneAndUpdate = () => ({
+    lean: async () => ({ _id: '2026-12-27', count: 1 }),
+  });
+
+  try {
+    const first = await homeService.searchOrGenerateDestinationPackages({
+      destination: 'Tokyo',
+      country: 'Japan',
+      locationType: 'city',
+      generatorImpl: async () => {
+        geminiCalls += 1;
+        return {
+          destination: 'Tokyo',
+          country: 'Japan',
+          packages: [
+            {
+              title: 'Tokyo City Explorer',
+              shortDescription: 'Explore Tokyo shrines and modern districts.',
+              days: 5,
+              nights: 4,
+              category: 'City Explorer',
+              themes: ['Family'],
+              locations: ['Tokyo'],
+              attractions: ['Asakusa'],
+              suggestedHotelCategory: 3,
+              suggestedInclusions: ['Accommodation', 'Breakfast'],
+              suggestedExclusions: ['Flights'],
+              activities: ['City sightseeing'],
+              estimatedPricePerAdult: 69999,
+              currency: 'INR',
+              imageSearchQuery: 'Tokyo skyline',
+            },
+          ],
+        };
+      },
+    });
+
+    assert.equal(first.source, 'ai_generated');
+    assert.equal(first.packages.length, 1);
+    assert.equal(first.packages[0].source, 'AI_GENERATED');
+    assert.equal(first.packages[0].isBookable, false);
+    assert.equal(geminiCalls, 1);
+
+    // Repeated search hits MongoDB cache (zero additional Gemini calls)
+    const second = await homeService.searchOrGenerateDestinationPackages({
+      destination: 'Tokyo',
+      country: 'Japan',
+      locationType: 'city',
+      generatorImpl: async () => {
+        geminiCalls += 1;
+        return { packages: [] };
+      },
+    });
+    assert.equal(second.source, 'ai_cache');
+    assert.equal(second.packages.length, 1);
+    assert.equal(geminiCalls, 1);
+
+    // Phase 2 package details lookup resolves AI package by packageId
+    const { fetchDatabasePackageByIdOrSlug } = await import('../services/packageCustomizationService.js');
+    const detailPkg = await fetchDatabasePackageByIdOrSlug(first.packages[0].id);
+    assert.equal(detailPkg.isAiGenerated, true);
+    assert.equal(detailPkg.isBookable, false);
+    assert.equal(detailPkg.base_price, 69999);
+  } finally {
+    Package.estimatedDocumentCount = origPkgCount;
+    Package.findOne = origPkgFindOne;
+    Destination.estimatedDocumentCount = origDestCount;
+    WorldLocation.findOne = origWorldFindOne;
+    AiGeneratedPackage.find = origAiFind;
+    AiGeneratedPackage.findOne = origAiFindOne;
+    AiGeneratedPackage.bulkWrite = origAiBulk;
+    AiGenerationLock.findById = origLockFindById;
+    AiGenerationLock.findOneAndUpdate = origLockUpdate;
+    AiGenerationLock.updateOne = origLockUpOne;
+    AiDailyQuota.findOneAndUpdate = origQuotaUpdate;
+  }
+});
+
 test('Phase 3 Sample Docs: ALLOW_SAMPLE_DOCUMENTS=true accepts ordinary JPG/WEBP photo without ID numbers and blocks sample docs in production', async () => {
   const prevMode = process.env.BOOKING_MODE;
   const prevSample = process.env.ALLOW_SAMPLE_DOCUMENTS;
@@ -1508,6 +1951,226 @@ test('Phase 4.1: Worldwide destination suggestions rank exact/package/prefix/pop
     Destination.find = origDestFind;
     WorldLocation.estimatedDocumentCount = origWorldCount;
     WorldLocation.find = origWorldFind;
+  }
+});
+
+test('Phase 4.2: Automatic AI package generation, caching, lock deduplication, rate limit, and Phase 2 lookup (mocked Gemini)', async () => {
+  const { createRequire } = await import('module');
+  const req = createRequire(import.meta.url);
+  const voyantraAi = req('../voyantra-ai/index.cjs');
+
+  // 1. Validate mocked Gemini HTTP 200 & 429 handling
+  const prevKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'mock_gemini_key';
+
+  try {
+    const mockFetch200 = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [
+          {
+            finishReason: 'STOP',
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    destination: 'Tokyo',
+                    country: 'Japan',
+                    packages: [
+                      {
+                        title: 'Tokyo City Explorer',
+                        shortDescription: 'Explore Tokyo shrines and modern districts.',
+                        days: 5,
+                        nights: 4,
+                        category: 'City Explorer',
+                        themes: ['Family', 'Culture'],
+                        locations: ['Tokyo'],
+                        attractions: ['Asakusa', 'Shibuya'],
+                        suggestedHotelCategory: 3,
+                        suggestedInclusions: ['Accommodation', 'Breakfast'],
+                        suggestedExclusions: ['Flights'],
+                        activities: ['City sightseeing'],
+                        estimatedPricePerAdult: 69999,
+                        currency: 'INR',
+                        imageSearchQuery: 'Tokyo skyline Japan',
+                      },
+                      {
+                        title: 'Tokyo Honeymoon Special',
+                        shortDescription: 'Romantic Tokyo & Hakone getaway.',
+                        days: 7,
+                        nights: 6,
+                        category: 'Honeymoon Special',
+                        themes: ['Honeymoon'],
+                        locations: ['Tokyo'],
+                        attractions: ['Tokyo Tower', 'Odaiba'],
+                        suggestedHotelCategory: 4,
+                        suggestedInclusions: ['Accommodation', 'Breakfast'],
+                        suggestedExclusions: ['Flights'],
+                        activities: ['Bay cruise'],
+                        estimatedPricePerAdult: 94999,
+                        currency: 'INR',
+                        imageSearchQuery: 'Tokyo evening skyline',
+                      },
+                    ],
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    });
+
+    const genRes = await voyantraAi.generateDestinationPackages(
+      { destination: 'Tokyo', country: 'Japan', locationType: 'city', count: 12 },
+      { fetchImpl: mockFetch200 }
+    );
+    assert.equal(genRes.packages.length, 2);
+    assert.equal(genRes.packages[0].nights, genRes.packages[0].days - 1);
+
+    await assert.rejects(
+      () =>
+        voyantraAi.generateDestinationPackages(
+          { destination: 'Tokyo', country: 'Japan' },
+          { fetchImpl: async () => ({ ok: false, status: 429 }), maxRetries: 1 }
+        ),
+      /gemini_rate_limited/
+    );
+  } finally {
+    if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevKey;
+  }
+
+  // 2. Orchestration: catalog check -> world_locations resolve -> lock -> cache -> Phase 2 lookup
+  const origPkgCount = Package.estimatedDocumentCount;
+  const origPkgFindOne = Package.findOne;
+  const origDestCount = Destination.estimatedDocumentCount;
+  const origWorldFindOne = WorldLocation.findOne;
+  const origAiFind = AiGeneratedPackage.find;
+  const origAiFindOne = AiGeneratedPackage.findOne;
+  const origAiBulk = AiGeneratedPackage.bulkWrite;
+  const origLockFindById = AiGenerationLock.findById;
+  const origLockUpdate = AiGenerationLock.findOneAndUpdate;
+  const origLockUpOne = AiGenerationLock.updateOne;
+  const origQuotaUpdate = AiDailyQuota.findOneAndUpdate;
+
+  let storedAiDocs = [];
+  let lockDoc = null;
+  let geminiCalls = 0;
+
+  Package.estimatedDocumentCount = async () => 0;
+  Package.findOne = () => ({ lean: async () => null });
+  Destination.estimatedDocumentCount = async () => 0;
+  WorldLocation.findOne = () => ({
+    sort: () => ({
+      lean: async () => ({
+        locationId: 'geo-1850147',
+        name: 'Tokyo',
+        country: 'Japan',
+        countryCode: 'JP',
+        locationType: 'city',
+      }),
+    }),
+  });
+  AiGeneratedPackage.find = () => ({
+    sort: () => ({
+      lean: async () => storedAiDocs,
+    }),
+  });
+  AiGeneratedPackage.findOne = (q) => ({
+    lean: async () =>
+      storedAiDocs.find((d) =>
+        (q?.$or || []).some((c) => c.packageId === d.packageId || c.slug === d.slug)
+      ) || null,
+  });
+  AiGeneratedPackage.bulkWrite = async (ops) => {
+    storedAiDocs = ops.map((op) => op.updateOne.update.$set);
+    return { ok: 1 };
+  };
+  AiGenerationLock.findById = () => ({ lean: async () => lockDoc });
+  AiGenerationLock.findOneAndUpdate = async (_f, u) => {
+    lockDoc = { _id: 'lock', ...u.$set };
+    return lockDoc;
+  };
+  AiGenerationLock.updateOne = async (_f, u) => {
+    if (lockDoc) lockDoc = { ...lockDoc, ...u.$set };
+  };
+  AiDailyQuota.findOneAndUpdate = () => ({
+    lean: async () => ({ _id: '2026-12-27', count: 1 }),
+  });
+
+  try {
+    const first = await homeService.searchOrGenerateDestinationPackages({
+      destination: 'Tokyo',
+      country: 'Japan',
+      locationType: 'city',
+      generatorImpl: async () => {
+        geminiCalls += 1;
+        return {
+          destination: 'Tokyo',
+          country: 'Japan',
+          packages: [
+            {
+              title: 'Tokyo City Explorer',
+              shortDescription: 'Explore Tokyo shrines and modern districts.',
+              days: 5,
+              nights: 4,
+              category: 'City Explorer',
+              themes: ['Family'],
+              locations: ['Tokyo'],
+              attractions: ['Asakusa'],
+              suggestedHotelCategory: 3,
+              suggestedInclusions: ['Accommodation', 'Breakfast'],
+              suggestedExclusions: ['Flights'],
+              activities: ['City sightseeing'],
+              estimatedPricePerAdult: 69999,
+              currency: 'INR',
+              imageSearchQuery: 'Tokyo skyline',
+            },
+          ],
+        };
+      },
+    });
+
+    assert.equal(first.source, 'ai_generated');
+    assert.equal(first.packages.length, 1);
+    assert.equal(first.packages[0].source, 'AI_GENERATED');
+    assert.equal(first.packages[0].isBookable, false);
+    assert.equal(geminiCalls, 1);
+
+    // Repeated search hits MongoDB cache (zero additional Gemini calls)
+    const second = await homeService.searchOrGenerateDestinationPackages({
+      destination: 'Tokyo',
+      country: 'Japan',
+      locationType: 'city',
+      generatorImpl: async () => {
+        geminiCalls += 1;
+        return { packages: [] };
+      },
+    });
+    assert.equal(second.source, 'ai_cache');
+    assert.equal(second.packages.length, 1);
+    assert.equal(geminiCalls, 1);
+
+    // Phase 2 package details lookup resolves AI package by packageId
+    const { fetchDatabasePackageByIdOrSlug } = await import('../services/packageCustomizationService.js');
+    const detailPkg = await fetchDatabasePackageByIdOrSlug(first.packages[0].id);
+    assert.equal(detailPkg.isAiGenerated, true);
+    assert.equal(detailPkg.isBookable, false);
+    assert.equal(detailPkg.base_price, 69999);
+  } finally {
+    Package.estimatedDocumentCount = origPkgCount;
+    Package.findOne = origPkgFindOne;
+    Destination.estimatedDocumentCount = origDestCount;
+    WorldLocation.findOne = origWorldFindOne;
+    AiGeneratedPackage.find = origAiFind;
+    AiGeneratedPackage.findOne = origAiFindOne;
+    AiGeneratedPackage.bulkWrite = origAiBulk;
+    AiGenerationLock.findById = origLockFindById;
+    AiGenerationLock.findOneAndUpdate = origLockUpdate;
+    AiGenerationLock.updateOne = origLockUpOne;
+    AiDailyQuota.findOneAndUpdate = origQuotaUpdate;
   }
 });
 

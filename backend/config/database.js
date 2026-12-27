@@ -861,6 +861,72 @@ worldLocationSchema.index({ normalizedName: 1, locationType: 1, population: -1 }
 worldLocationSchema.index({ countryCode: 1, locationType: 1, population: -1 });
 worldLocationSchema.index({ alternateNames: 1 });
 
+const aiGeneratedPackageSchema = new mongoose.Schema(
+  {
+    packageId: { type: String, required: true, unique: true, trim: true },
+    cacheKey: { type: String, required: true, index: true },
+    locationId: { type: String, default: '', index: true },
+    destination: { type: String, required: true, trim: true },
+    normalizedDestination: { type: String, required: true, lowercase: true, trim: true, index: true },
+    country: { type: String, required: true, trim: true },
+    countryCode: { type: String, uppercase: true, trim: true, default: '' },
+    locationType: { type: String, default: 'city' },
+    title: { type: String, required: true, trim: true },
+    slug: { type: String, required: true, lowercase: true, trim: true },
+    description: { type: String, default: '' },
+    days: { type: Number, required: true, min: 2, max: 15 },
+    nights: { type: Number, required: true, min: 1, max: 14 },
+    category: { type: String, default: 'City Explorer' },
+    themes: [{ type: String }],
+    locations: [{ type: String }],
+    attractions: [{ type: String }],
+    suggestedHotelCategory: { type: Number, default: 3 },
+    suggestedInclusions: [{ type: String }],
+    suggestedExclusions: [{ type: String }],
+    activities: [{ type: String }],
+    estimatedPricePerAdult: { type: Number, required: true },
+    currency: { type: String, default: 'INR' },
+    imageSearchQuery: { type: String, default: '' },
+    imageUrl: { type: String, default: null },
+    source: { type: String, default: 'AI_GENERATED' },
+    isBookable: { type: Boolean, default: false },
+    generationVersion: { type: String, default: 'v4.2' },
+    generatedAt: { type: Date, default: Date.now },
+    expiresAt: { type: Date, required: true, index: true },
+  },
+  { timestamps: true, collection: 'ai_generated_packages' }
+);
+aiGeneratedPackageSchema.index({ cacheKey: 1, slug: 1 }, { unique: true });
+
+const aiGenerationLockSchema = new mongoose.Schema(
+  {
+    _id: { type: String, required: true }, // cacheKey
+    status: { type: String, enum: ['in_progress', 'completed', 'failed'], default: 'in_progress' },
+    startedAt: { type: Date, default: Date.now },
+    expiresAt: { type: Date, required: true },
+    errorMessage: { type: String, default: null },
+    packageCount: { type: Number, default: 0 },
+  },
+  { timestamps: true, collection: 'ai_generation_locks' }
+);
+
+const aiDailyQuotaSchema = new mongoose.Schema(
+  {
+    _id: { type: String, required: true }, // YYYY-MM-DD
+    count: { type: Number, default: 0 },
+  },
+  { timestamps: true, collection: 'ai_daily_quotas' }
+);
+
+export const AiGeneratedPackage =
+  mongoose.models.AiGeneratedPackage ||
+  mongoose.model('AiGeneratedPackage', aiGeneratedPackageSchema);
+export const AiGenerationLock =
+  mongoose.models.AiGenerationLock ||
+  mongoose.model('AiGenerationLock', aiGenerationLockSchema);
+export const AiDailyQuota =
+  mongoose.models.AiDailyQuota || mongoose.model('AiDailyQuota', aiDailyQuotaSchema);
+
 export const WorldLocation =
   mongoose.models.WorldLocation || mongoose.model('WorldLocation', worldLocationSchema);
 export const BookingCounter =

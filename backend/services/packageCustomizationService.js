@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import mongoose, {
+  AiGeneratedPackage,
   Package,
   BookingQuote,
   PackageCustomizationDraft,
@@ -133,7 +134,36 @@ export const fetchDatabasePackageByIdOrSlug = async (packageId) => {
     });
   }
 
-  if (!pkg) return null;
+  if (!pkg) {
+    const aiPkg = await AiGeneratedPackage.findOne({
+      $or: [{ packageId: key }, { slug: key.toLowerCase() }],
+    }).lean();
+    if (!aiPkg) return null;
+    return {
+      id: aiPkg.packageId,
+      packageId: aiPkg.packageId,
+      title: aiPkg.title,
+      slug: aiPkg.slug,
+      subtitle: aiPkg.description,
+      description: aiPkg.description,
+      destination_name: aiPkg.destination,
+      country: aiPkg.country,
+      region: String(aiPkg.countryCode || '').toUpperCase() === 'IN' ? 'india' : 'international',
+      duration_days: aiPkg.days,
+      duration_nights: aiPkg.nights,
+      base_price: aiPkg.estimatedPricePerAdult,
+      currency: 'INR',
+      hero_image: aiPkg.imageUrl,
+      inclusions: (aiPkg.suggestedInclusions || []).map((label) => ({ label, isIncluded: true })),
+      exclusions: aiPkg.suggestedExclusions || [],
+      attractions: aiPkg.attractions || [],
+      activities: aiPkg.activities || [],
+      suggestedHotelCategory: aiPkg.suggestedHotelCategory || 3,
+      source: 'AI_GENERATED',
+      isAiGenerated: true,
+      isBookable: false,
+    };
+  }
 
   const idVal = pkg.legacyId ?? pkg.id ?? pkg.packageId ?? String(pkg._id);
 

@@ -438,11 +438,17 @@ const PackageDetails = () => {
     }
   };
 
-  const canBookPreviewInTestMode = Boolean(checkoutConfig?.allowPreviewTestCheckout);
+  const isAiSuggestedPkg = Boolean(dbPackage?.isAiGenerated || dbPackage?.source === 'AI_GENERATED');
+  const canBookPreviewInTestMode = !isAiSuggestedPkg && Boolean(checkoutConfig?.allowPreviewTestCheckout);
 
   const executeProceedToBooking = async () => {
     if (!resolved || !pricing) return;
     const { packageData, hotelStays, itineraryDays } = resolved;
+
+    if (isAiSuggestedPkg) {
+      setReviewPlanOpen(true);
+      return;
+    }
 
     if (travelDate < todayIso) {
       toast.error('Please select a travel date today or later.');
@@ -554,7 +560,7 @@ const PackageDetails = () => {
 
   const handleBookNow = () => {
     if (!resolved) return;
-    if (resolved.packageData.isSample && !canBookPreviewInTestMode) {
+    if (isAiSuggestedPkg || (resolved.packageData.isSample && !canBookPreviewInTestMode)) {
       setReviewPlanOpen(true);
       return;
     }
@@ -746,6 +752,7 @@ const PackageDetails = () => {
               onDownloadItinerary={handleDownloadItinerary}
               isSubmittingBooking={isSubmittingBooking}
               allowPreviewTestCheckout={canBookPreviewInTestMode}
+              isAiSuggestion={isAiSuggestedPkg}
               todayIso={todayIso}
             />
           </div>

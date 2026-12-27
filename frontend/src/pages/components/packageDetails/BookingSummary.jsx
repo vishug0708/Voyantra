@@ -27,12 +27,13 @@ const BookingSummary = ({
   onDownloadItinerary,
   isSubmittingBooking = false,
   allowPreviewTestCheckout = false,
+  isAiSuggestion = false,
   todayIso,
 }) => {
   const [editingDate, setEditingDate] = useState(false);
   const [editingTravellers, setEditingTravellers] = useState(false);
   const [showBreakdown, setShowBreakdown] = useState(true);
-  const isBookable = !packageData.isSample || allowPreviewTestCheckout;
+  const isBookable = !isAiSuggestion && (!packageData.isSample || allowPreviewTestCheckout);
 
   return (
     <aside className="voy-pd-summary-card" aria-label="Booking summary">
@@ -244,9 +245,11 @@ const BookingSummary = ({
         >
           {isSubmittingBooking
             ? 'Validating Quote...'
-            : isBookable
-              ? 'Book Now'
-              : 'Review Trip Plan'}
+            : isAiSuggestion
+              ? 'Request Availability'
+              : isBookable
+                ? 'Book Now'
+                : 'Review Trip Plan'}
         </button>
 
         <div className="voy-pd-secondary-actions">

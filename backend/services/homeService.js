@@ -1,12 +1,17 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import readline from 'readline';
 import { pipeline } from 'stream/promises';
 import { fileURLToPath } from 'url';
+import { createRequire } from 'module';
 import axios from 'axios';
 import AdmZip from 'adm-zip';
 import mongoose, {
+  AiDailyQuota,
+  AiGeneratedPackage,
+  AiGenerationLock,
   Destination,
   Package,
   Offer,
@@ -16,6 +21,9 @@ import mongoose, {
   connectMongo,
   closeDatabasePool,
 } from '../config/database.js';
+
+const require = createRequire(import.meta.url);
+const voyantraAi = require('../voyantra-ai/index.cjs');
 
 const escapeRegex = (str) => String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -517,6 +525,337 @@ export const searchPackages = async ({
   );
 
   return enrichPackages(rows, userId);
+};
+
+const KNOWN_LOCAL_DEST_IMAGES = new Set([
+  'goa', 'kashmir', 'dubai', 'switzerland', 'maldives', 'bali',
+  'ladakh', 'jaipur', 'kerala', 'manali', 'singapore', 'thailand',
+  'vietnam', 'qatar', 'abu-dhabi', 'fujairah', 'andaman',
+]);
+
+const resolveDestinationImageForAi = (destination) => {
+  const slug = normalizeLocationText(destination).replace(/\s+/g, '-');
+  if (KNOWN_LOCAL_DEST_IMAGES.has(slug)) {
+    return `/images/voyantra/destinations/${slug}.webp`;
+  }
+  return '/images/voyantra/heroes/tour-packages.webp';
+};
+
+const formatAiPackageForSearch = (doc) => ({
+  id: doc.packageId,
+  packageId: doc.packageId,
+  title: doc.title,
+  slug: doc.slug,
+  subtitle: doc.description || null,
+  description: doc.description || null,
+  region: String(doc.countryCode || '').toUpperCase() === 'IN' ? 'india' : 'international',
+  trip_style: doc.category || 'City Explorer',
+  themes: Array.isArray(doc.themes) ? doc.themes : [],
+  duration_days: Number(doc.days || 4),
+  duration_nights: Number(doc.nights ?? 3),
+  duration_label: `${doc.days}D/${doc.nights}N`,
+  base_price: Number(doc.estimatedPricePerAdult || 0),
+  currency: doc.currency || 'INR',
+  hero_image_url: doc.imageUrl || resolveDestinationImageForAi(doc.destination),
+  destination_name: doc.destination,
+  destination_slug: normalizeLocationText(doc.destination).replace(/\s+/g, '-'),
+  country: doc.country,
+  countryCode: doc.countryCode || '',
+  attractions: Array.isArray(doc.attractions) ? doc.attractions : [],
+  suggestedHotelCategory: Number(doc.suggestedHotelCategory || 3),
+  inclusions: (doc.suggestedInclusions || []).map((label) => ({ inclusion_type: 'other', label })),
+  exclusions: Array.isArray(doc.suggestedExclusions) ? doc.suggestedExclusions : [],
+  activities: Array.isArray(doc.activities) ? doc.activities : [],
+  rating: null,
+  reviews_count: 0,
+  source: 'AI_GENERATED',
+  isBookable: false,
+  generatedAt: doc.generatedAt || doc.createdAt,
+});
+
+export const searchOrGenerateDestinationPackages = async ({
+  destination = '',
+  country = '',
+  countryCode = '',
+  locationType = '',
+  locationId = '',
+  travelDate = '',
+  tripStyle = '',
+  category = '',
+  region = '',
+  days = '',
+  userId = null,
+  generatorImpl = null,
+} = {}) => {
+  // 1. Check existing catalog packages first
+  const catalogPackages = await searchPackages({
+    destination,
+    country,
+    countryCode,
+    locationType,
+    tripStyle,
+    category,
+    region,
+    days,
+    userId,
+  });
+
+  if (catalogPackages.length > 0) {
+    return {
+      packages: catalogPackages,
+      source: 'catalog',
+      generationStatus: 'not_needed',
+      generationRequired: false,
+    };
+  }
+
+  const cleanDest = String(destination || '').trim();
+  if (!cleanDest) {
+    return {
+      packages: [],
+      source: 'unknown_destination',
+      generationStatus: 'unknown_destination',
+      generationRequired: false,
+    };
+  }
+
+  // Do not trigger generation solely because restrictive filters matched zero items
+  const hasRestrictiveFilter = Boolean(
+    (days && Number(days) > 0) || (category && String(category).trim())
+  );
+  if (hasRestrictiveFilter) {
+    return {
+      packages: [],
+      source: 'filtered_empty',
+      generationStatus: 'not_needed',
+      generationRequired: false,
+    };
+  }
+
+  // 2. Resolve valid destination from world_locations or destinations
+  const normDest = normalizeLocationText(cleanDest);
+  let resolvedLoc = null;
+  if (locationId && String(locationId).startsWith('geo-')) {
+    resolvedLoc = await WorldLocation.findOne({ locationId: String(locationId), isActive: true }).lean().catch(() => null);
+  }
+  if (!resolvedLoc) {
+    resolvedLoc = await WorldLocation.findOne({
+      isActive: true,
+      $or: [{ normalizedName: normDest }, { alternateNames: normDest }],
+    })
+      .sort({ population: -1 })
+      .lean()
+      .catch(() => null);
+  }
+  if (!resolvedLoc) {
+    const destDoc = await findFromModelOrRaw(Destination, 'destinations', {
+      $or: [
+        { name: new RegExp(`^${escapeRegex(cleanDest)}$`, 'i') },
+        { slug: normDest.replace(/\s+/g, '-') },
+      ],
+    });
+    if (destDoc[0]) {
+      resolvedLoc = {
+        locationId: `dest-${destDoc[0].legacyId ?? destDoc[0].id ?? String(destDoc[0]._id)}`,
+        name: destDoc[0].name,
+        country: destDoc[0].country || country || 'India',
+        countryCode: (destDoc[0].country || '').toLowerCase() === 'india' ? 'IN' : countryCode || '',
+        locationType: locationType || 'city',
+      };
+    }
+  }
+
+  // Allow explicit country/locationId passed from worldwide autocomplete even if world_locations wasn't seeded in test
+  if (!resolvedLoc && country) {
+    resolvedLoc = {
+      locationId: locationId || `loc-${normDest.replace(/\s+/g, '-')}`,
+      name: cleanDest,
+      country,
+      countryCode: String(countryCode || '').toUpperCase(),
+      locationType: locationType || 'city',
+    };
+  }
+
+  if (!resolvedLoc) {
+    return {
+      packages: [],
+      source: 'unknown_destination',
+      generationStatus: 'unknown_destination',
+      generationRequired: false,
+    };
+  }
+
+  const activeModel = process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite';
+  const cacheKey = crypto
+    .createHash('sha256')
+    .update(
+      JSON.stringify([
+        'v4.2',
+        activeModel,
+        resolvedLoc.locationId || normDest,
+        resolvedLoc.countryCode || '',
+        'INR',
+      ])
+    )
+    .digest('hex');
+
+  const now = new Date();
+  // 3. Check MongoDB AI package cache
+  const cachedDocs = await AiGeneratedPackage.find({
+    cacheKey,
+    expiresAt: { $gt: now },
+  })
+    .sort({ days: 1, estimatedPricePerAdult: 1 })
+    .lean()
+    .catch(() => []);
+
+  if (cachedDocs.length > 0) {
+    return {
+      packages: cachedDocs.map(formatAiPackageForSearch),
+      source: 'ai_cache',
+      generationStatus: 'completed',
+      generationRequired: false,
+    };
+  }
+
+  const genEnabled = String(process.env.AI_PACKAGE_GENERATION_ENABLED ?? 'true').toLowerCase() !== 'false';
+  if (!genEnabled || (!generatorImpl && !process.env.GEMINI_API_KEY?.trim())) {
+    return {
+      packages: [],
+      source: 'ai_disabled',
+      generationStatus: 'unavailable',
+      generationRequired: true,
+    };
+  }
+
+  // 4. Acquire DB-backed generation lock to deduplicate simultaneous searches
+  const lockExpiresAt = new Date(Date.now() + 90 * 1000);
+  const existingLock = await AiGenerationLock.findById(cacheKey).lean().catch(() => null);
+  if (existingLock && existingLock.status === 'in_progress' && existingLock.expiresAt > now) {
+    return {
+      packages: [],
+      source: 'ai_pending',
+      generationStatus: 'in_progress',
+      generationRequired: true,
+    };
+  }
+
+  await AiGenerationLock.findOneAndUpdate(
+    { _id: cacheKey },
+    { $set: { status: 'in_progress', startedAt: now, expiresAt: lockExpiresAt, errorMessage: null } },
+    { upsert: true, returnDocument: 'after' }
+  ).catch(() => null);
+
+  try {
+    // 5. Daily generation quota check
+    const dailyLimit = Math.max(1, Number(process.env.AI_PACKAGE_DAILY_LIMIT || 50));
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const quota = await AiDailyQuota.findOneAndUpdate(
+      { _id: todayKey },
+      { $inc: { count: 1 } },
+      { upsert: true, returnDocument: 'after' }
+    ).lean();
+
+    if (Number(quota?.count || 0) > dailyLimit) {
+      await AiGenerationLock.updateOne(
+        { _id: cacheKey },
+        { $set: { status: 'failed', errorMessage: 'daily_limit_reached' } }
+      ).catch(() => null);
+      return {
+        packages: [],
+        source: 'quota_exceeded',
+        generationStatus: 'rate_limited',
+        generationRequired: true,
+      };
+    }
+
+    const genFn = generatorImpl || voyantraAi.generateDestinationPackages;
+    const generated = await genFn({
+      destination: resolvedLoc.name,
+      country: resolvedLoc.country,
+      locationType: resolvedLoc.locationType || 'city',
+      season: travelDate ? String(travelDate).slice(0, 7) : '',
+      count: Math.min(12, Math.max(1, Number(process.env.AI_PACKAGE_COUNT || 12))),
+    });
+
+    const cacheDays = Math.max(1, Number(process.env.AI_PACKAGE_CACHE_DAYS || 30));
+    const expiresAt = new Date(Date.now() + cacheDays * 24 * 60 * 60 * 1000);
+    const destSlug = normalizeLocationText(resolvedLoc.name).replace(/\s+/g, '-');
+    const docsToSave = generated.packages.map((p, idx) => {
+      const titleSlug = normalizeLocationText(p.title).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
+      const packageId = `ai-${destSlug}-${titleSlug}-${cacheKey.slice(0, 6)}-${idx + 1}`;
+      return {
+        packageId,
+        cacheKey,
+        locationId: resolvedLoc.locationId || '',
+        destination: resolvedLoc.name,
+        normalizedDestination: normalizeLocationText(resolvedLoc.name),
+        country: resolvedLoc.country,
+        countryCode: resolvedLoc.countryCode || '',
+        locationType: resolvedLoc.locationType || 'city',
+        title: p.title,
+        slug: `${titleSlug}-${idx + 1}`,
+        description: p.shortDescription,
+        days: p.days,
+        nights: p.nights,
+        category: p.category,
+        themes: p.themes,
+        locations: p.locations,
+        attractions: p.attractions,
+        suggestedHotelCategory: p.suggestedHotelCategory,
+        suggestedInclusions: p.suggestedInclusions,
+        suggestedExclusions: p.suggestedExclusions,
+        activities: p.activities,
+        estimatedPricePerAdult: p.estimatedPricePerAdult,
+        currency: 'INR',
+        imageSearchQuery: p.imageSearchQuery,
+        imageUrl: resolveDestinationImageForAi(resolvedLoc.name),
+        source: 'AI_GENERATED',
+        isBookable: false,
+        generationVersion: 'v4.2',
+        generatedAt: new Date(),
+        expiresAt,
+      };
+    });
+
+    if (docsToSave.length > 0) {
+      await AiGeneratedPackage.bulkWrite(
+        docsToSave.map((d) => ({
+          updateOne: {
+            filter: { cacheKey: d.cacheKey, slug: d.slug },
+            update: { $set: d },
+            upsert: true,
+          },
+        })),
+        { ordered: false }
+      );
+    }
+
+    await AiGenerationLock.updateOne(
+      { _id: cacheKey },
+      { $set: { status: 'completed', packageCount: docsToSave.length, errorMessage: null } }
+    ).catch(() => null);
+
+    return {
+      packages: docsToSave.map(formatAiPackageForSearch),
+      source: 'ai_generated',
+      generationStatus: 'completed',
+      generationRequired: false,
+    };
+  } catch (err) {
+    const errCode = err?.message === 'gemini_rate_limited' ? 'rate_limited' : 'generation_failed';
+    await AiGenerationLock.updateOne(
+      { _id: cacheKey },
+      { $set: { status: 'failed', errorMessage: errCode } }
+    ).catch(() => null);
+
+    return {
+      packages: [],
+      source: errCode,
+      generationStatus: errCode,
+      generationRequired: true,
+    };
+  }
 };
 
 // ============================================================================
