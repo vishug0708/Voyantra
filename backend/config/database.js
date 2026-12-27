@@ -836,6 +836,33 @@ const bookingCounterSchema = new mongoose.Schema(
   { timestamps: true, collection: 'bookingCounters' }
 );
 
+const worldLocationSchema = new mongoose.Schema(
+  {
+    geonameId: { type: Number, required: true, unique: true },
+    locationId: { type: String, required: true, unique: true, trim: true },
+    name: { type: String, required: true, trim: true },
+    asciiName: { type: String, trim: true, default: '' },
+    normalizedName: { type: String, required: true, lowercase: true, trim: true },
+    alternateNames: [{ type: String, lowercase: true, trim: true }],
+    country: { type: String, required: true, trim: true },
+    countryCode: { type: String, required: true, uppercase: true, trim: true },
+    state: { type: String, trim: true, default: '' },
+    stateCode: { type: String, trim: true, default: '' },
+    latitude: { type: Number, default: null },
+    longitude: { type: Number, default: null },
+    timezone: { type: String, trim: true, default: '' },
+    population: { type: Number, default: 0 },
+    locationType: { type: String, enum: ['country', 'state', 'city'], required: true },
+    isActive: { type: Boolean, default: true },
+  },
+  { timestamps: true, collection: 'world_locations' }
+);
+worldLocationSchema.index({ normalizedName: 1, locationType: 1, population: -1 });
+worldLocationSchema.index({ countryCode: 1, locationType: 1, population: -1 });
+worldLocationSchema.index({ alternateNames: 1 });
+
+export const WorldLocation =
+  mongoose.models.WorldLocation || mongoose.model('WorldLocation', worldLocationSchema);
 export const BookingCounter =
   mongoose.models.BookingCounter || mongoose.model('BookingCounter', bookingCounterSchema);
 export const BookingQuote =

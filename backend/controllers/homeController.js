@@ -34,16 +34,41 @@ export const getDestinationSuggestions = async (req, res, next) => {
 
 export const searchTrips = async (req, res, next) => {
   try {
-    const { destination, tripStyle, category, region, days } = req.query;
+    const {
+      destination,
+      country,
+      countryCode,
+      locationType,
+      locationId,
+      tripStyle,
+      category,
+      region,
+      days,
+    } = req.query;
     const results = await homeService.searchPackages({
       destination,
+      country,
+      countryCode,
+      locationType,
+      locationId,
       tripStyle,
       category,
       region,
       days,
       userId: req.user?.id || null,
     });
-    res.json({ success: true, data: results });
+    res.json({
+      success: true,
+      data: results,
+      generationRequired: results.length === 0,
+      location: {
+        destination: String(destination || '').trim(),
+        country: String(country || '').trim(),
+        countryCode: String(countryCode || '').trim().toUpperCase(),
+        locationType: String(locationType || '').trim(),
+        locationId: String(locationId || '').trim(),
+      },
+    });
   } catch (error) {
     next(error);
   }

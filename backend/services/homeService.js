@@ -1,12 +1,74 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import readline from 'readline';
+import { pipeline } from 'stream/promises';
+import { fileURLToPath } from 'url';
+import axios from 'axios';
+import AdmZip from 'adm-zip';
 import mongoose, {
   Destination,
   Package,
   Offer,
   TravelCategory,
   Wishlist,
+  WorldLocation,
+  connectMongo,
+  closeDatabasePool,
 } from '../config/database.js';
 
 const escapeRegex = (str) => String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export const normalizeLocationText = (str) =>
+  String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const DESTINATION_ALIASES = {
+  doha: 'qatar',
+  'havelock island': 'andaman',
+  'swaraj dweep': 'andaman',
+  phuket: 'thailand',
+  krabi: 'thailand',
+  bangkok: 'thailand',
+  ubud: 'bali',
+  denpasar: 'bali',
+  kuta: 'bali',
+  interlaken: 'switzerland',
+  zurich: 'switzerland',
+  male: 'maldives',
+  alleppey: 'kerala',
+  alappuzha: 'kerala',
+  leh: 'ladakh',
+  srinagar: 'kashmir',
+  jaipur: 'rajasthan',
+  udaipur: 'rajasthan',
+};
+
+const SUGGESTION_CACHE = new Map();
+const SUGGESTION_TTL_MS = 60 * 1000;
+const SUGGESTION_MAX_KEYS = 200;
+
+const getCachedSuggestions = (key) => {
+  const hit = SUGGESTION_CACHE.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    SUGGESTION_CACHE.delete(key);
+    return null;
+  }
+  return hit.value;
+};
+
+const setCachedSuggestions = (key, value) => {
+  if (SUGGESTION_CACHE.size >= SUGGESTION_MAX_KEYS) {
+    const oldest = SUGGESTION_CACHE.keys().next().value;
+    if (oldest !== undefined) SUGGESTION_CACHE.delete(oldest);
+  }
+  SUGGESTION_CACHE.set(key, { value, expiresAt: Date.now() + SUGGESTION_TTL_MS });
+};
 
 const ACTIVE_MATCH = {
   $or: [{ isActive: true }, { is_active: 1 }, { is_active: true }],
@@ -205,42 +267,164 @@ export const getTrendingPackages = async ({ region = 'all', userId = null } = {}
 };
 
 export const getDestinationSuggestions = async (q = '') => {
-  const clean = String(q || '').trim();
-  const filter = clean
+  const clean = String(q || '').trim().slice(0, 64);
+  const normQ = normalizeLocationText(clean);
+  const cacheKey = normQ || '__default__';
+  const cached = getCachedSuggestions(cacheKey);
+  if (cached) return cached;
+
+  const rx = clean ? new RegExp(escapeRegex(clean), 'i') : null;
+  const normRx = normQ ? new RegExp(escapeRegex(normQ), 'i') : null;
+
+  const destFilter = rx
     ? {
         $and: [
           ACTIVE_MATCH,
           {
-            $or: [
-              { name: new RegExp(escapeRegex(clean), 'i') },
-              { country: new RegExp(escapeRegex(clean), 'i') },
-              { slug: new RegExp(escapeRegex(clean), 'i') },
-            ],
+            $or: [{ name: rx }, { country: rx }, { slug: rx }],
           },
         ],
       }
     : ACTIVE_MATCH;
 
-  const rows = await findFromModelOrRaw(
+  const destRows = await findFromModelOrRaw(
     Destination,
     'destinations',
-    filter,
+    destFilter,
     { displayOrder: 1, display_order: 1, id: 1 },
     12
   );
 
-  return rows.map((d) => ({
-    id: d.legacyId ?? d.id ?? String(d._id),
-    name: d.name,
-    slug: d.slug,
-    country: d.country,
-    region: d.region,
-    image_url: d.imageUrl || d.image_url || null,
-  }));
+  // Also check WorldLocation when query is provided or when fetching popular worldwide entries
+  const worldFilter = normRx
+    ? {
+        isActive: true,
+        $or: [
+          { normalizedName: normRx },
+          { alternateNames: normRx },
+          { country: rx },
+          { state: rx },
+        ],
+      }
+    : { isActive: true, locationType: 'country' };
+
+  const worldCount = await WorldLocation.estimatedDocumentCount().catch(() => 0);
+  let worldRows = [];
+  if (worldCount > 0) {
+    worldRows = await WorldLocation.find(worldFilter)
+      .sort({ population: -1 })
+      .limit(normQ ? 25 : 8)
+      .lean()
+      .catch(() => []);
+  }
+
+  const destNamesLower = new Set(
+    destRows.map((d) => normalizeLocationText(d.name)).filter(Boolean)
+  );
+
+  const combined = [];
+  const seenKeys = new Set();
+
+  for (const d of destRows) {
+    const nName = normalizeLocationText(d.name);
+    const nCountry = normalizeLocationText(d.country || 'India');
+    const dedupeKey = `${nName}||${nCountry}`;
+    if (seenKeys.has(dedupeKey)) continue;
+    seenKeys.add(dedupeKey);
+
+    const isExact = Boolean(normQ && (nName === normQ || normalizeLocationText(d.slug) === normQ));
+    const isPrefix = Boolean(normQ && nName.startsWith(normQ));
+    const score =
+      (isExact ? 10000 : 0) +
+      5000 + // Existing Voyantra package destination boost
+      (isPrefix ? 1200 : 0) +
+      (nCountry === normQ ? 400 : 0);
+
+    combined.push({
+      _score: score,
+      id: d.legacyId ?? d.id ?? String(d._id),
+      locationId: `dest-${d.legacyId ?? d.id ?? String(d._id)}`,
+      name: d.name,
+      displayName: d.country ? `${d.name}, ${d.country}` : d.name,
+      slug: d.slug,
+      country: d.country || 'India',
+      countryCode: (d.country || 'India').toLowerCase() === 'india' ? 'IN' : '',
+      state: d.state || '',
+      locationType: d.locationType || (d.region === 'international' && nName === nCountry ? 'country' : 'city'),
+      coordinates: null,
+      hasPackages: true,
+      image_url: d.imageUrl || d.image_url || null,
+    });
+  }
+
+  for (const w of worldRows) {
+    const nName = normalizeLocationText(w.name);
+    const nState = normalizeLocationText(w.state);
+    const nCountry = normalizeLocationText(w.country);
+    const cc = String(w.countryCode || '').toUpperCase();
+    const dedupeKey =
+      w.locationType === 'city' ? `${nName}|${nState}|${cc}` : `${nName}||${nCountry}`;
+    if (seenKeys.has(dedupeKey)) continue;
+    seenKeys.add(dedupeKey);
+
+    const aliasResolved = DESTINATION_ALIASES[nName];
+    const hasPackages = destNamesLower.has(nName) || Boolean(aliasResolved);
+    const isExact = Boolean(
+      normQ &&
+        (nName === normQ ||
+          (Array.isArray(w.alternateNames) && w.alternateNames.includes(normQ)))
+    );
+    const isPrefix = Boolean(normQ && nName.startsWith(normQ));
+    const isCountryOrStateMatch = Boolean(
+      normQ && (nCountry.startsWith(normQ) || nState.startsWith(normQ))
+    );
+    const popScore = Math.min(999, Math.round(Math.log10(Math.max(10, Number(w.population || 10))) * 80));
+
+    const score =
+      (isExact ? 10000 : 0) +
+      (hasPackages ? 4500 : 0) +
+      (isPrefix ? 1200 : 0) +
+      (isCountryOrStateMatch ? 300 : 0) +
+      (w.locationType === 'country' ? 200 : w.locationType === 'state' ? 100 : 0) +
+      popScore;
+
+    const subLabel =
+      w.locationType === 'country'
+        ? w.country
+        : [w.state, w.country].filter(Boolean).join(', ');
+
+    combined.push({
+      _score: score,
+      id: w.locationId,
+      locationId: w.locationId,
+      geonameId: w.geonameId,
+      name: w.name,
+      displayName: w.locationType === 'country' ? w.name : subLabel ? `${w.name}, ${subLabel}` : w.name,
+      slug: normalizeLocationText(w.name).replace(/\s+/g, '-'),
+      country: w.country,
+      countryCode: cc,
+      state: w.state || '',
+      locationType: w.locationType,
+      coordinates:
+        typeof w.latitude === 'number' && typeof w.longitude === 'number'
+          ? { lat: w.latitude, lng: w.longitude }
+          : null,
+      hasPackages,
+      image_url: null,
+    });
+  }
+
+  combined.sort((a, b) => b._score - a._score);
+  const result = combined.slice(0, 10).map(({ _score, ...item }) => item);
+  setCachedSuggestions(cacheKey, result);
+  return result;
 };
 
 export const searchPackages = async ({
   destination = '',
+  country = '',
+  countryCode = '',
+  locationType = '',
   tripStyle = '',
   category = '',
   region = '',
@@ -262,7 +446,6 @@ export const searchPackages = async ({
 
   if (tripStyle && !/^any(\s+style)?$/i.test(String(tripStyle).trim())) {
     const styleRx = new RegExp(escapeRegex(String(tripStyle).trim()), 'i');
-    // Match style if present, without hiding destination results if style is a preference on TripResults
     andConditions.push({
       $or: [{ tripStyle: styleRx }, { trip_style: styleRx }, { themes: styleRx }],
     });
@@ -270,29 +453,51 @@ export const searchPackages = async ({
 
   if (destination && String(destination).trim()) {
     const cleanDest = String(destination).trim();
-    const destRx = new RegExp(escapeRegex(cleanDest), 'i');
+    const normDest = normalizeLocationText(cleanDest);
+    const aliasTarget = DESTINATION_ALIASES[normDest];
+    const effectiveTerms = Array.from(
+      new Set([cleanDest, ...(aliasTarget ? [aliasTarget] : [])])
+    );
+    const destOr = [];
+
+    for (const term of effectiveTerms) {
+      const rx = new RegExp(escapeRegex(term), 'i');
+      const slugVal = normalizeLocationText(term).replace(/\s+/g, '-');
+      destOr.push(
+        { destinationName: rx },
+        { destination_name: rx },
+        { destinationSlug: slugVal },
+        { destination_slug: slugVal },
+        { title: rx }
+      );
+    }
+
+    if (String(locationType).toLowerCase() === 'country' || (country && normalizeLocationText(country) === normDest)) {
+      const countryRx = new RegExp(escapeRegex(country || cleanDest), 'i');
+      destOr.push({ country: countryRx });
+      if (normalizeLocationText(country || cleanDest) === 'india' || String(countryCode).toUpperCase() === 'IN') {
+        destOr.push({ region: 'india' });
+      }
+    }
 
     const matchingDests = await findFromModelOrRaw(Destination, 'destinations', {
-      $or: [{ name: destRx }, { slug: cleanDest.toLowerCase() }, { country: destRx }],
+      $or: effectiveTerms.flatMap((t) => [
+        { name: new RegExp(escapeRegex(t), 'i') },
+        { slug: normalizeLocationText(t).replace(/\s+/g, '-') },
+        { country: new RegExp(escapeRegex(t), 'i') },
+      ]),
     });
     const destObjIds = matchingDests.map((d) => d._id).filter(Boolean);
     const destNumericIds = matchingDests
       .map((d) => d.id ?? d.legacyId)
       .filter((v) => v !== undefined && v !== null);
 
-    andConditions.push({
-      $or: [
-        { destinationName: destRx },
-        { destination_name: destRx },
-        { destinationSlug: cleanDest.toLowerCase() },
-        { destination_slug: cleanDest.toLowerCase() },
-        { title: destRx },
-        ...(destObjIds.length ? [{ destinationId: { $in: destObjIds } }] : []),
-        ...(destNumericIds.length
-          ? [{ destination_id: { $in: destNumericIds } }, { legacyDestinationId: { $in: destNumericIds } }]
-          : []),
-      ],
-    });
+    if (destObjIds.length) destOr.push({ destinationId: { $in: destObjIds } });
+    if (destNumericIds.length) {
+      destOr.push({ destination_id: { $in: destNumericIds } }, { legacyDestinationId: { $in: destNumericIds } });
+    }
+
+    andConditions.push({ $or: destOr });
   }
 
   if (category && String(category).trim()) {
@@ -313,6 +518,432 @@ export const searchPackages = async ({
 
   return enrichPackages(rows, userId);
 };
+
+// ============================================================================
+// GEONAMES WORLDWIDE LOCATION DATASET CLI (locations:check / import / verify)
+// Attribution: Data © GeoNames (https://www.geonames.org) — CC BY 4.0
+// ============================================================================
+
+const GEONAMES_URLS = {
+  countryInfo: 'https://download.geonames.org/export/dump/countryInfo.txt',
+  admin1Codes: 'https://download.geonames.org/export/dump/admin1CodesASCII.txt',
+  cities5000: 'https://download.geonames.org/export/dump/cities5000.zip',
+};
+
+const ATLAS_FREE_TIER_BYTES = 512 * 1024 * 1024;
+const ESTIMATED_IMPORT_BYTES = 45 * 1024 * 1024;
+
+export const checkLocationsEnvironment = async () => {
+  await connectMongo();
+  const dbStats = await mongoose.connection.db.stats();
+  const usedBytes = Number(dbStats.dataSize || 0) + Number(dbStats.indexSize || 0);
+  const existingWorldCount = await WorldLocation.estimatedDocumentCount().catch(() => 0);
+
+  const remoteChecks = {};
+  for (const [key, url] of Object.entries(GEONAMES_URLS)) {
+    try {
+      const head = await axios.head(url, { timeout: 15000 });
+      remoteChecks[key] = {
+        available: head.status >= 200 && head.status < 400,
+        contentLength: Number(head.headers['content-length'] || 0),
+      };
+    } catch (err) {
+      remoteChecks[key] = { available: false, error: err.message };
+    }
+  }
+
+  return {
+    database: mongoose.connection.name,
+    existingWorldLocations: existingWorldCount,
+    usedStorageMB: Number((usedBytes / (1024 * 1024)).toFixed(2)),
+    estimatedAdditionalMB: Number((ESTIMATED_IMPORT_BYTES / (1024 * 1024)).toFixed(2)),
+    withinAtlasBudget: usedBytes + ESTIMATED_IMPORT_BYTES < ATLAS_FREE_TIER_BYTES,
+    datasets: remoteChecks,
+  };
+};
+
+const formatMb = (bytes) => (Number(bytes || 0) / (1024 * 1024)).toFixed(2);
+
+const formatDurationSec = (ms) => {
+  const sec = Math.max(0, Math.round(ms / 1000));
+  if (sec < 60) return `${sec}s`;
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}m ${s}s`;
+};
+
+const downloadToFile = async (
+  url,
+  destPath,
+  label,
+  { maxRetries = 3, inactivityTimeoutMs = 30000 } = {}
+) => {
+  const titleLabel = label.charAt(0).toUpperCase() + label.slice(1);
+
+  for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
+    const controller = new AbortController();
+    let stallTimer = null;
+    const resetStallTimer = () => {
+      if (stallTimer) clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => {
+        controller.abort(new Error(`Download stalled for ${inactivityTimeoutMs}ms`));
+      }, inactivityTimeoutMs);
+    };
+
+    try {
+      console.log(
+        `[GeoNames] Downloading ${label}...${attempt > 1 ? ` (retry ${attempt}/${maxRetries})` : ''}`
+      );
+      resetStallTimer();
+      const res = await axios.get(url, {
+        responseType: 'stream',
+        timeout: inactivityTimeoutMs,
+        signal: controller.signal,
+      });
+
+      const totalBytes = Number(res.headers['content-length'] || 0);
+      let downloadedBytes = 0;
+      let lastPctLogged = -10;
+      let lastLogTime = Date.now();
+
+      res.data.on('data', (chunk) => {
+        resetStallTimer();
+        downloadedBytes += chunk.length;
+        const now = Date.now();
+        if (totalBytes > 0) {
+          const pct = Math.min(100, Math.floor((downloadedBytes * 100) / totalBytes));
+          if (pct >= lastPctLogged + 15 || (now - lastLogTime >= 2500 && pct > lastPctLogged)) {
+            lastPctLogged = pct;
+            lastLogTime = now;
+            console.log(
+              `[GeoNames] Downloading ${label}... ${pct}% (${formatMb(downloadedBytes)} MB / ${formatMb(totalBytes)} MB)`
+            );
+          }
+        } else if (now - lastLogTime >= 2500) {
+          lastLogTime = now;
+          console.log(`[GeoNames] Downloading ${label}... ${formatMb(downloadedBytes)} MB`);
+        }
+      });
+
+      await pipeline(res.data, fs.createWriteStream(destPath));
+      if (stallTimer) clearTimeout(stallTimer);
+      console.log(`[GeoNames] ${titleLabel} downloaded (${formatMb(downloadedBytes)} MB)`);
+      return downloadedBytes;
+    } catch (err) {
+      if (stallTimer) clearTimeout(stallTimer);
+      if (fs.existsSync(destPath)) {
+        fs.rmSync(destPath, { force: true });
+      }
+      if (attempt === maxRetries) {
+        const netErr = new Error(`[NetworkError] Failed to download ${label}: ${err.message}`);
+        netErr.category = 'network';
+        throw netErr;
+      }
+      await new Promise((r) => setTimeout(r, 1000 * 2 ** (attempt - 1)));
+    }
+  }
+  return 0;
+};
+
+export const importWorldLocations = async () => {
+  const importStart = Date.now();
+  const check = await checkLocationsEnvironment();
+  if (!check.withinAtlasBudget) {
+    throw new Error(
+      `Insufficient Atlas storage budget (used ${check.usedStorageMB} MB, estimated +${check.estimatedAdditionalMB} MB exceeds 512 MB). Import aborted safely.`
+    );
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'voyantra-geo-'));
+  const countryPath = path.join(tmpDir, 'countryInfo.txt');
+  const admin1Path = path.join(tmpDir, 'admin1CodesASCII.txt');
+  const citiesZipPath = path.join(tmpDir, 'cities5000.zip');
+
+  const BATCH_SIZE = 500;
+
+  try {
+    // Sequential downloads with individual progress & stall retries
+    await downloadToFile(GEONAMES_URLS.countryInfo, countryPath, 'countries');
+    await downloadToFile(GEONAMES_URLS.admin1Codes, admin1Path, 'states');
+    await downloadToFile(GEONAMES_URLS.cities5000, citiesZipPath, 'cities');
+
+    const countryMap = new Map();
+    const bulkOps = [];
+    let processedCount = 0;
+    let upsertedTotal = 0;
+    let modifiedTotal = 0;
+
+    const flushBatch = async (estimatedTotal = 0) => {
+      if (!bulkOps.length) return;
+      const batch = bulkOps.splice(0, bulkOps.length);
+      try {
+        const res = await WorldLocation.bulkWrite(batch, { ordered: false });
+        processedCount += batch.length;
+        upsertedTotal += Number(res?.upsertedCount || 0);
+        modifiedTotal += Number(res?.modifiedCount || 0);
+
+        const elapsedMs = Date.now() - importStart;
+        let etaStr = '';
+        if (estimatedTotal > processedCount && processedCount > 0) {
+          const ratePerMs = processedCount / Math.max(1, elapsedMs);
+          const remainingMs = (estimatedTotal - processedCount) / ratePerMs;
+          etaStr = `, ETA: ${formatDurationSec(remainingMs)}`;
+        }
+        console.log(
+          `[MongoDB] Processed ${processedCount} locations (upserted: ${upsertedTotal}, updated: ${modifiedTotal}, elapsed: ${formatDurationSec(elapsedMs)}${etaStr})`
+        );
+      } catch (dbErr) {
+        const err = new Error(`[DatabaseError] MongoDB bulkWrite failed at ${processedCount} records: ${dbErr.message}`);
+        err.category = 'database';
+        throw err;
+      }
+    };
+
+    // 1. Parse countries
+    const countryLines = fs.readFileSync(countryPath, 'utf8').split(/\r?\n/);
+    let countryCount = 0;
+    for (const line of countryLines) {
+      if (!line || line.startsWith('#')) continue;
+      const cols = line.split('\t');
+      const cc = String(cols[0] || '').trim().toUpperCase();
+      const name = String(cols[4] || '').trim();
+      const population = Number(cols[7] || 0);
+      const geonameId = Number(cols[16] || 0);
+      if (!cc || !name || !geonameId) continue;
+
+      countryMap.set(cc, name);
+      countryCount += 1;
+      bulkOps.push({
+        updateOne: {
+          filter: { geonameId },
+          update: {
+            $set: {
+              geonameId,
+              locationId: `geo-${geonameId}`,
+              name,
+              asciiName: name,
+              normalizedName: normalizeLocationText(name),
+              alternateNames: [cc.toLowerCase(), normalizeLocationText(name)],
+              country: name,
+              countryCode: cc,
+              state: '',
+              stateCode: '',
+              population,
+              locationType: 'country',
+              isActive: true,
+            },
+          },
+          upsert: true,
+        },
+      });
+      if (bulkOps.length >= BATCH_SIZE) await flushBatch();
+    }
+
+    // 2. Parse states (admin1)
+    const admin1Map = new Map();
+    const adminLines = fs.readFileSync(admin1Path, 'utf8').split(/\r?\n/);
+    let stateCount = 0;
+    for (const line of adminLines) {
+      if (!line || line.startsWith('#')) continue;
+      const cols = line.split('\t');
+      const codeKey = String(cols[0] || '').trim();
+      const name = String(cols[1] || '').trim();
+      const asciiName = String(cols[2] || name).trim();
+      const geonameId = Number(cols[3] || 0);
+      if (!codeKey || !name || !geonameId) continue;
+      const [cc, stateCode] = codeKey.split('.');
+      const countryName = countryMap.get(cc) || cc;
+      admin1Map.set(codeKey, name);
+      stateCount += 1;
+      bulkOps.push({
+        updateOne: {
+          filter: { geonameId },
+          update: {
+            $set: {
+              geonameId,
+              locationId: `geo-${geonameId}`,
+              name,
+              asciiName,
+              normalizedName: normalizeLocationText(name),
+              alternateNames: Array.from(new Set([normalizeLocationText(name), normalizeLocationText(asciiName)])),
+              country: countryName,
+              countryCode: cc,
+              state: name,
+              stateCode: stateCode || '',
+              population: 0,
+              locationType: 'state',
+              isActive: true,
+            },
+          },
+          upsert: true,
+        },
+      });
+      if (bulkOps.length >= BATCH_SIZE) await flushBatch();
+    }
+
+    // 3. Extract & stream cities5000.txt
+    console.log('[GeoNames] Extracting cities...');
+    let citiesTxtPath = '';
+    try {
+      const zip = new AdmZip(citiesZipPath);
+      zip.extractAllTo(tmpDir, true);
+      citiesTxtPath = path.join(tmpDir, 'cities5000.txt');
+      if (!fs.existsSync(citiesTxtPath)) {
+        throw new Error('cities5000.txt missing from extracted archive.');
+      }
+    } catch (extErr) {
+      const err = new Error(`[ExtractionError] Failed to extract cities5000.zip: ${extErr.message}`);
+      err.category = 'extraction';
+      throw err;
+    }
+
+    // Count city lines quickly so ETA is accurate
+    let estimatedTotal = countryCount + stateCount;
+    const countRl = readline.createInterface({
+      input: fs.createReadStream(citiesTxtPath, { encoding: 'utf8' }),
+      crlfDelay: Infinity,
+    });
+    for await (const l of countRl) {
+      if (l) estimatedTotal += 1;
+    }
+
+    let cityCount = 0;
+    const rl = readline.createInterface({
+      input: fs.createReadStream(citiesTxtPath, { encoding: 'utf8' }),
+      crlfDelay: Infinity,
+    });
+
+    for await (const line of rl) {
+      if (!line) continue;
+      const cols = line.split('\t');
+      const geonameId = Number(cols[0] || 0);
+      const name = String(cols[1] || '').trim();
+      const asciiName = String(cols[2] || name).trim();
+      const rawAlt = String(cols[3] || '')
+        .split(',')
+        .map(normalizeLocationText)
+        .filter((v) => v && v.length <= 40);
+      const lat = Number(cols[4]);
+      const lng = Number(cols[5]);
+      const cc = String(cols[8] || '').trim().toUpperCase();
+      const admin1 = String(cols[10] || '').trim();
+      const population = Number(cols[14] || 0);
+      const timezone = String(cols[17] || '').trim();
+      if (!geonameId || !name || !cc) continue;
+
+      const countryName = countryMap.get(cc) || cc;
+      const stateName = admin1Map.get(`${cc}.${admin1}`) || '';
+      const altSet = Array.from(
+        new Set([normalizeLocationText(name), normalizeLocationText(asciiName), ...rawAlt.slice(0, 4)])
+      ).slice(0, 6);
+
+      cityCount += 1;
+      bulkOps.push({
+        updateOne: {
+          filter: { geonameId },
+          update: {
+            $set: {
+              geonameId,
+              locationId: `geo-${geonameId}`,
+              name,
+              asciiName,
+              normalizedName: normalizeLocationText(name),
+              alternateNames: altSet,
+              country: countryName,
+              countryCode: cc,
+              state: stateName,
+              stateCode: admin1,
+              latitude: Number.isFinite(lat) ? lat : null,
+              longitude: Number.isFinite(lng) ? lng : null,
+              timezone,
+              population,
+              locationType: 'city',
+              isActive: true,
+            },
+          },
+          upsert: true,
+        },
+      });
+      if (bulkOps.length >= BATCH_SIZE) await flushBatch(estimatedTotal);
+    }
+
+    await flushBatch(estimatedTotal);
+    SUGGESTION_CACHE.clear();
+    console.log(
+      `[MongoDB] Import completed successfully (${processedCount} locations in ${formatDurationSec(Date.now() - importStart)}).`
+    );
+
+    const finalStats = await mongoose.connection.db.stats();
+    return {
+      attribution: 'Data © GeoNames (CC BY 4.0)',
+      countriesImported: countryCount,
+      statesImported: stateCount,
+      citiesImported: cityCount,
+      totalStorageMB: Number(
+        ((Number(finalStats.dataSize || 0) + Number(finalStats.indexSize || 0)) / (1024 * 1024)).toFixed(2)
+      ),
+    };
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+};
+
+export const verifyWorldLocations = async () => {
+  await connectMongo();
+  const [total, countries, states, cities, indexes, stats] = await Promise.all([
+    WorldLocation.countDocuments(),
+    WorldLocation.countDocuments({ locationType: 'country' }),
+    WorldLocation.countDocuments({ locationType: 'state' }),
+    WorldLocation.countDocuments({ locationType: 'city' }),
+    WorldLocation.collection.indexes(),
+    mongoose.connection.db.stats(),
+  ]);
+
+  const sampleQueries = ['Japan', 'Tokyo', 'Paris', 'Goa', 'Dubai', 'Sydney', 'Seoul'];
+  const samples = {};
+  for (const q of sampleQueries) {
+    const res = await getDestinationSuggestions(q);
+    samples[q] = res.slice(0, 3).map((r) => r.displayName);
+  }
+
+  return {
+    total,
+    countries,
+    states,
+    cities,
+    indexes: indexes.map((i) => i.name),
+    storageMB: Number(
+      ((Number(stats.dataSize || 0) + Number(stats.indexSize || 0)) / (1024 * 1024)).toFixed(2)
+    ),
+    samples,
+  };
+};
+
+const isDirectCli =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (isDirectCli) {
+  const flag = process.argv[2];
+  (async () => {
+    try {
+      if (flag === '--locations-check') {
+        console.log(JSON.stringify(await checkLocationsEnvironment(), null, 2));
+      } else if (flag === '--locations-import') {
+        console.log(JSON.stringify(await importWorldLocations(), null, 2));
+      } else if (flag === '--locations-verify') {
+        console.log(JSON.stringify(await verifyWorldLocations(), null, 2));
+      } else {
+        console.log('Usage: node services/homeService.js [--locations-check|--locations-import|--locations-verify]');
+      }
+      await closeDatabasePool();
+      process.exit(0);
+    } catch (err) {
+      console.error('[LocationsCLI] Error:', err.message);
+      await closeDatabasePool().catch(() => {});
+      process.exit(1);
+    }
+  })();
+}
 
 export default {
   getHomeData,

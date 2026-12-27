@@ -1,5 +1,6 @@
 import express from 'express';
 import { query } from 'express-validator';
+import { rateLimit } from 'express-rate-limit';
 import {
   getHome,
   getTrending,
@@ -10,6 +11,14 @@ import { optionalAuth } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
+const suggestionsLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many location searches. Please wait a moment.' },
+});
+
 router.get('/home', optionalAuth, getHome);
 
 router.get(
@@ -19,7 +28,7 @@ router.get(
   getTrending
 );
 
-router.get('/destinations/suggestions', getDestinationSuggestions);
+router.get('/destinations/suggestions', suggestionsLimiter, getDestinationSuggestions);
 router.get('/trips/search', optionalAuth, searchTrips);
 
 export default router;

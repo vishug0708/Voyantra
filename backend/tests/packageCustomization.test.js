@@ -17,6 +17,7 @@ import mongoose, {
   Package,
   Payment,
   User,
+  WorldLocation,
   buildUserIdQueryFilter,
   isValidUserId,
   normalizeCanonicalUserId,
@@ -296,6 +297,96 @@ test('Phase 3 Booking Reference: Asia/Kolkata midnight reset, concurrent increme
     assert.equal(nextDay, 'VOY-2026-12/27-001');
   } finally {
     BookingCounter.findOneAndUpdate = origUpdate;
+  }
+});
+
+test('Phase 4.1: Worldwide destination suggestions rank exact/package/prefix/population, handle accents & duplicate cities, and cap at 10', async () => {
+  assert.equal(homeService.normalizeLocationText('Île-de-France'), 'ile-de-france');
+  assert.equal(homeService.normalizeLocationText('Zürich'), 'zurich');
+
+  const origDestCount = Destination.estimatedDocumentCount;
+  const origDestFind = Destination.find;
+  const origWorldCount = WorldLocation.estimatedDocumentCount;
+  const origWorldFind = WorldLocation.find;
+
+  Destination.estimatedDocumentCount = async () => 1;
+  Destination.find = () => ({
+    sort: () => ({
+      limit: () => ({
+        lean: async () => [],
+      }),
+    }),
+  });
+
+  WorldLocation.estimatedDocumentCount = async () => 3;
+  WorldLocation.find = () => ({
+    sort: () => ({
+      limit: () => ({
+        lean: async () => [
+          {
+            geonameId: 1850147,
+            locationId: 'geo-1850147',
+            name: 'Tokyo',
+            normalizedName: 'tokyo',
+            alternateNames: ['tokyo', 'tokio'],
+            country: 'Japan',
+            countryCode: 'JP',
+            state: 'Tokyo',
+            latitude: 35.6895,
+            longitude: 139.6917,
+            population: 8336599,
+            locationType: 'city',
+          },
+          {
+            geonameId: 2988507,
+            locationId: 'geo-2988507',
+            name: 'Paris',
+            normalizedName: 'paris',
+            alternateNames: ['paris'],
+            country: 'France',
+            countryCode: 'FR',
+            state: 'Île-de-France',
+            latitude: 48.8534,
+            longitude: 2.3488,
+            population: 2138551,
+            locationType: 'city',
+          },
+          {
+            geonameId: 4717560,
+            locationId: 'geo-4717560',
+            name: 'Paris',
+            normalizedName: 'paris',
+            alternateNames: ['paris'],
+            country: 'United States',
+            countryCode: 'US',
+            state: 'Texas',
+            latitude: 33.6609,
+            longitude: -95.5555,
+            population: 25171,
+            locationType: 'city',
+          },
+        ],
+      }),
+    }),
+  });
+
+  try {
+    const tokyoResults = await homeService.getDestinationSuggestions('Tokyo');
+    assert.ok(tokyoResults.length <= 10);
+    assert.equal(tokyoResults[0].name, 'Tokyo');
+    assert.equal(tokyoResults[0].countryCode, 'JP');
+    assert.equal(tokyoResults[0].locationType, 'city');
+
+    // Duplicate city names in different countries/states remain distinguishable
+    const parisResults = await homeService.getDestinationSuggestions('Paris');
+    const parisMatches = parisResults.filter((r) => r.name === 'Paris');
+    assert.equal(parisMatches.length, 2);
+    assert.notEqual(parisMatches[0].displayName, parisMatches[1].displayName);
+  } finally {
+    Destination.estimatedDocumentCount = origDestCount;
+    Destination.find = origDestFind;
+    WorldLocation.estimatedDocumentCount = origWorldCount;
+    WorldLocation.find = origWorldFind;
   }
 });
 
@@ -822,6 +913,96 @@ test('Phase 3 Booking Reference: Asia/Kolkata midnight reset, concurrent increme
   }
 });
 
+test('Phase 4.1: Worldwide destination suggestions rank exact/package/prefix/population, handle accents & duplicate cities, and cap at 10', async () => {
+  assert.equal(homeService.normalizeLocationText('Île-de-France'), 'ile-de-france');
+  assert.equal(homeService.normalizeLocationText('Zürich'), 'zurich');
+
+  const origDestCount = Destination.estimatedDocumentCount;
+  const origDestFind = Destination.find;
+  const origWorldCount = WorldLocation.estimatedDocumentCount;
+  const origWorldFind = WorldLocation.find;
+
+  Destination.estimatedDocumentCount = async () => 1;
+  Destination.find = () => ({
+    sort: () => ({
+      limit: () => ({
+        lean: async () => [],
+      }),
+    }),
+  });
+
+  WorldLocation.estimatedDocumentCount = async () => 3;
+  WorldLocation.find = () => ({
+    sort: () => ({
+      limit: () => ({
+        lean: async () => [
+          {
+            geonameId: 1850147,
+            locationId: 'geo-1850147',
+            name: 'Tokyo',
+            normalizedName: 'tokyo',
+            alternateNames: ['tokyo', 'tokio'],
+            country: 'Japan',
+            countryCode: 'JP',
+            state: 'Tokyo',
+            latitude: 35.6895,
+            longitude: 139.6917,
+            population: 8336599,
+            locationType: 'city',
+          },
+          {
+            geonameId: 2988507,
+            locationId: 'geo-2988507',
+            name: 'Paris',
+            normalizedName: 'paris',
+            alternateNames: ['paris'],
+            country: 'France',
+            countryCode: 'FR',
+            state: 'Île-de-France',
+            latitude: 48.8534,
+            longitude: 2.3488,
+            population: 2138551,
+            locationType: 'city',
+          },
+          {
+            geonameId: 4717560,
+            locationId: 'geo-4717560',
+            name: 'Paris',
+            normalizedName: 'paris',
+            alternateNames: ['paris'],
+            country: 'United States',
+            countryCode: 'US',
+            state: 'Texas',
+            latitude: 33.6609,
+            longitude: -95.5555,
+            population: 25171,
+            locationType: 'city',
+          },
+        ],
+      }),
+    }),
+  });
+
+  try {
+    const tokyoResults = await homeService.getDestinationSuggestions('Tokyo');
+    assert.ok(tokyoResults.length <= 10);
+    assert.equal(tokyoResults[0].name, 'Tokyo');
+    assert.equal(tokyoResults[0].countryCode, 'JP');
+    assert.equal(tokyoResults[0].locationType, 'city');
+
+    // Duplicate city names in different countries/states remain distinguishable
+    const parisResults = await homeService.getDestinationSuggestions('Paris');
+    const parisMatches = parisResults.filter((r) => r.name === 'Paris');
+    assert.equal(parisMatches.length, 2);
+    assert.notEqual(parisMatches[0].displayName, parisMatches[1].displayName);
+  } finally {
+    Destination.estimatedDocumentCount = origDestCount;
+    Destination.find = origDestFind;
+    WorldLocation.estimatedDocumentCount = origWorldCount;
+    WorldLocation.find = origWorldFind;
+  }
+});
+
 test('Phase 3 Sample Docs: ALLOW_SAMPLE_DOCUMENTS=true accepts ordinary JPG/WEBP photo without ID numbers and blocks sample docs in production', async () => {
   const prevMode = process.env.BOOKING_MODE;
   const prevSample = process.env.ALLOW_SAMPLE_DOCUMENTS;
@@ -1237,6 +1418,96 @@ test('Phase 3 Booking Reference: Asia/Kolkata midnight reset, concurrent increme
     assert.equal(nextDay, 'VOY-2026-12/27-001');
   } finally {
     BookingCounter.findOneAndUpdate = origUpdate;
+  }
+});
+
+test('Phase 4.1: Worldwide destination suggestions rank exact/package/prefix/population, handle accents & duplicate cities, and cap at 10', async () => {
+  assert.equal(homeService.normalizeLocationText('Île-de-France'), 'ile-de-france');
+  assert.equal(homeService.normalizeLocationText('Zürich'), 'zurich');
+
+  const origDestCount = Destination.estimatedDocumentCount;
+  const origDestFind = Destination.find;
+  const origWorldCount = WorldLocation.estimatedDocumentCount;
+  const origWorldFind = WorldLocation.find;
+
+  Destination.estimatedDocumentCount = async () => 1;
+  Destination.find = () => ({
+    sort: () => ({
+      limit: () => ({
+        lean: async () => [],
+      }),
+    }),
+  });
+
+  WorldLocation.estimatedDocumentCount = async () => 3;
+  WorldLocation.find = () => ({
+    sort: () => ({
+      limit: () => ({
+        lean: async () => [
+          {
+            geonameId: 1850147,
+            locationId: 'geo-1850147',
+            name: 'Tokyo',
+            normalizedName: 'tokyo',
+            alternateNames: ['tokyo', 'tokio'],
+            country: 'Japan',
+            countryCode: 'JP',
+            state: 'Tokyo',
+            latitude: 35.6895,
+            longitude: 139.6917,
+            population: 8336599,
+            locationType: 'city',
+          },
+          {
+            geonameId: 2988507,
+            locationId: 'geo-2988507',
+            name: 'Paris',
+            normalizedName: 'paris',
+            alternateNames: ['paris'],
+            country: 'France',
+            countryCode: 'FR',
+            state: 'Île-de-France',
+            latitude: 48.8534,
+            longitude: 2.3488,
+            population: 2138551,
+            locationType: 'city',
+          },
+          {
+            geonameId: 4717560,
+            locationId: 'geo-4717560',
+            name: 'Paris',
+            normalizedName: 'paris',
+            alternateNames: ['paris'],
+            country: 'United States',
+            countryCode: 'US',
+            state: 'Texas',
+            latitude: 33.6609,
+            longitude: -95.5555,
+            population: 25171,
+            locationType: 'city',
+          },
+        ],
+      }),
+    }),
+  });
+
+  try {
+    const tokyoResults = await homeService.getDestinationSuggestions('Tokyo');
+    assert.ok(tokyoResults.length <= 10);
+    assert.equal(tokyoResults[0].name, 'Tokyo');
+    assert.equal(tokyoResults[0].countryCode, 'JP');
+    assert.equal(tokyoResults[0].locationType, 'city');
+
+    // Duplicate city names in different countries/states remain distinguishable
+    const parisResults = await homeService.getDestinationSuggestions('Paris');
+    const parisMatches = parisResults.filter((r) => r.name === 'Paris');
+    assert.equal(parisMatches.length, 2);
+    assert.notEqual(parisMatches[0].displayName, parisMatches[1].displayName);
+  } finally {
+    Destination.estimatedDocumentCount = origDestCount;
+    Destination.find = origDestFind;
+    WorldLocation.estimatedDocumentCount = origWorldCount;
+    WorldLocation.find = origWorldFind;
   }
 });
 

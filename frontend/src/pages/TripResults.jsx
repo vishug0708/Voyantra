@@ -706,6 +706,10 @@ const TripResults = () => {
   const location = useLocation();
 
   const destination = searchParams.get('destination') || slug || 'Goa';
+  const countryParam = searchParams.get('country') || '';
+  const countryCodeParam = searchParams.get('countryCode') || '';
+  const locationTypeParam = searchParams.get('locationType') || '';
+  const locationIdParam = searchParams.get('locationId') || '';
   const travelDate = searchParams.get('travelDate') || searchParams.get('startDate') || '';
   const adults = Math.max(1, Number(searchParams.get('adults') || 2));
   const children = Math.max(0, Number(searchParams.get('children') || 0));
@@ -718,6 +722,7 @@ const TripResults = () => {
 
   const [packages, setPackages] = useState([]);
   const [usingSampleFixture, setUsingSampleFixture] = useState(false);
+  const [generationRequired, setGenerationRequired] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -737,6 +742,9 @@ const TripResults = () => {
   const lastTriggerRef = useRef(null);
 
   const [editDest, setEditDest] = useState(destination);
+  const [editSelectedLoc, setEditSelectedLoc] = useState(null);
+  const [editDestSuggestions, setEditDestSuggestions] = useState([]);
+  const [editDestOpen, setEditDestOpen] = useState(false);
   const [editDate, setEditDate] = useState(travelDate);
   const [editAdults, setEditAdults] = useState(adults);
   const [editChildren, setEditChildren] = useState(children);
@@ -838,43 +846,60 @@ const TripResults = () => {
         }
 
         const res = await api.get('/trips/search', {
-          params: { destination },
+          params: {
+            destination,
+            ...(countryParam ? { country: countryParam } : {}),
+            ...(countryCodeParam ? { countryCode: countryCodeParam } : {}),
+            ...(locationTypeParam ? { locationType: locationTypeParam } : {}),
+            ...(locationIdParam ? { locationId: locationIdParam } : {}),
+          },
           signal,
         });
         const rows = (res.data?.data || []).map(mapApiPackage);
         if (rows.length > 0) {
           setPackages(rows);
           setUsingSampleFixture(false);
+          setGenerationRequired(false);
         } else if (destKey === 'dubai') {
           setPackages(DUBAI_REFERENCE_PACKAGES);
           setUsingSampleFixture(true);
+          setGenerationRequired(false);
         } else if (destKey === 'abu dhabi') {
           setPackages(ABU_DHABI_REFERENCE_PACKAGES);
           setUsingSampleFixture(true);
+          setGenerationRequired(false);
         } else if (destKey === 'fujairah') {
           setPackages(FUJAIRAH_REFERENCE_PACKAGES);
           setUsingSampleFixture(true);
+          setGenerationRequired(false);
         } else if (destKey === 'singapore') {
           setPackages(SINGAPORE_REFERENCE_PACKAGES);
           setUsingSampleFixture(true);
+          setGenerationRequired(false);
         } else if (destKey === 'thailand') {
           setPackages(THAILAND_REFERENCE_PACKAGES);
           setUsingSampleFixture(true);
+          setGenerationRequired(false);
         } else if (isQatarDestination(destKey)) {
           setPackages(QATAR_REFERENCE_PACKAGES);
           setUsingSampleFixture(true);
+          setGenerationRequired(false);
         } else if (isBaliDestination(destKey)) {
           setPackages(BALI_REFERENCE_PACKAGES);
           setUsingSampleFixture(true);
+          setGenerationRequired(false);
         } else if (destKey === 'vietnam') {
           setPackages(VIETNAM_REFERENCE_PACKAGES);
           setUsingSampleFixture(true);
+          setGenerationRequired(false);
         } else if (destKey === 'goa') {
           setPackages(GOA_REFERENCE_PACKAGES);
           setUsingSampleFixture(true);
+          setGenerationRequired(false);
         } else {
           setPackages([]);
           setUsingSampleFixture(false);
+          setGenerationRequired(Boolean(res.data?.generationRequired ?? true));
         }
       } catch (err) {
         if (err.name !== 'CanceledError') {
@@ -884,8 +909,28 @@ const TripResults = () => {
         setLoading(false);
       }
     },
-    [destination, demoMode]
+    [destination, countryParam, countryCodeParam, locationTypeParam, locationIdParam, demoMode]
   );
+
+  useEffect(() => {
+    if (!editModalOpen) return undefined;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      api
+        .get('/destinations/suggestions', {
+          params: { q: editDest.trim() },
+          signal: controller.signal,
+        })
+        .then((res) => {
+          setEditDestSuggestions((res.data?.data || []).slice(0, 10));
+        })
+        .catch(() => {});
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [editDest, editModalOpen]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -976,6 +1021,12 @@ const TripResults = () => {
 
     const next = new URLSearchParams({
       destination: editDest.trim(),
+      ...(editSelectedLoc?.locationId || editSelectedLoc?.id
+        ? { locationId: String(editSelectedLoc.locationId || editSelectedLoc.id) }
+        : {}),
+      ...(editSelectedLoc?.country ? { country: editSelectedLoc.country } : {}),
+      ...(editSelectedLoc?.countryCode ? { countryCode: editSelectedLoc.countryCode } : {}),
+      ...(editSelectedLoc?.locationType ? { locationType: editSelectedLoc.locationType } : {}),
       travelDate: editDate,
       adults: String(safeAdults),
       children: String(safeChildren),
@@ -1484,8 +1535,16 @@ const TripResults = () => {
               </div>
             ) : filteredAndSorted.length === 0 ? (
               <div className="voy-state-box">
-                <h3>No packages match your active filters</h3>
-                <p>Reset your filters to view all available packages for {displayDestination}.</p>
+                <h3>
+                  {generationRequired && packages.length === 0
+                    ? `No curated packages available for ${displayDestination} yet`
+                    : 'No packages match your active filters'}
+                </h3>
+                <p>
+                  {generationRequired && packages.length === 0
+                    ? 'Try another destination or edit your search above.'
+                    : `Reset your filters to view all available packages for ${displayDestination}.`}
+                </p>
                 <button
                   type="button"
                   className="btn-teal"
@@ -1704,15 +1763,71 @@ const TripResults = () => {
 
             <div className="voy-edit-dialog-body">
               <form className="voy-edit-form" onSubmit={handleEditSubmit}>
-                <div className="voy-edit-field">
+                <div className="voy-edit-field" style={{ position: 'relative' }}>
                   <label htmlFor="edit-destination">Destination</label>
                   <input
                     id="edit-destination"
                     type="text"
                     value={editDest}
-                    onChange={(e) => setEditDest(e.target.value)}
+                    onFocus={() => setEditDestOpen(true)}
+                    onChange={(e) => {
+                      setEditDest(e.target.value);
+                      setEditSelectedLoc(null);
+                      setEditDestOpen(true);
+                    }}
+                    autoComplete="off"
                     required
                   />
+                  {editDestOpen && editDestSuggestions.length > 0 && (
+                    <ul
+                      role="listbox"
+                      style={{
+                        position: 'absolute',
+                        top: '100%',
+                        left: 0,
+                        right: 0,
+                        zIndex: 50,
+                        background: '#ffffff',
+                        border: '1px solid #d5dad9',
+                        borderRadius: 10,
+                        marginTop: 4,
+                        maxHeight: 220,
+                        overflowY: 'auto',
+                        listStyle: 'none',
+                        padding: 4,
+                        boxShadow: '0 8px 24px rgba(0,0,0,0.12)',
+                      }}
+                    >
+                      {editDestSuggestions.map((loc, idx) => (
+                        <li key={loc.locationId || loc.id || idx}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditSelectedLoc(loc);
+                              setEditDest(loc.name);
+                              setEditDestOpen(false);
+                            }}
+                            style={{
+                              width: '100%',
+                              textAlign: 'left',
+                              padding: '8px 10px',
+                              border: 'none',
+                              background: 'transparent',
+                              cursor: 'pointer',
+                              borderRadius: 8,
+                              display: 'flex',
+                              flexDirection: 'column',
+                            }}
+                          >
+                            <strong style={{ fontSize: '0.88rem', color: '#171717' }}>{loc.name}</strong>
+                            <span style={{ fontSize: '0.76rem', color: '#606060' }}>
+                              {[loc.state, loc.country].filter(Boolean).join(', ')}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
 
                 <div className="voy-edit-field">

@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   MapPin,
+  Globe,
+  Map as MapIcon,
+  Loader2,
+  X,
   ChevronDown,
   Calendar as CalendarIcon,
   Users,
@@ -133,6 +137,8 @@ const HomePage = () => {
   const [destinationInput, setDestinationInput] = useState('');
   const [selectedDestination, setSelectedDestination] = useState(null);
   const [suggestions, setSuggestions] = useState([]);
+  const [loadingSuggestions, setLoadingSuggestions] = useState(false);
+  const [activeSuggestionIdx, setActiveSuggestionIdx] = useState(-1);
   const [showDestDropdown, setShowDestDropdown] = useState(false);
 
   const [travelDate, setTravelDate] = useState(null);
@@ -176,28 +182,23 @@ const HomePage = () => {
   useEffect(() => {
     const controller = new AbortController();
     const timer = setTimeout(() => {
+      setLoadingSuggestions(true);
       api
         .get('/destinations/suggestions', {
-          params: { q: destinationInput },
+          params: { q: destinationInput.trim() },
           signal: controller.signal,
         })
         .then((res) => {
           const apiList = res.data?.data || [];
-          const q = destinationInput.trim().toLowerCase();
-          const seen = new Set(apiList.map((d) => String(d.name || '').toLowerCase()));
-          const merged = [
-            ...apiList,
-            ...EXTRA_DESTINATION_SUGGESTIONS.filter(
-              (item) =>
-                !seen.has(item.name.toLowerCase()) &&
-                (!q ||
-                  item.name.toLowerCase().includes(q) ||
-                  item.country.toLowerCase().includes(q))
-            ),
-          ];
-          setSuggestions(merged);
+          if (apiList.length > 0 || destinationInput.trim()) {
+            setSuggestions(apiList.slice(0, 10));
+          } else {
+            setSuggestions(EXTRA_DESTINATION_SUGGESTIONS.slice(0, 10));
+          }
+          setActiveSuggestionIdx(-1);
         })
-        .catch(() => {
+        .catch((err) => {
+          if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
           const q = destinationInput.trim().toLowerCase();
           setSuggestions(
             EXTRA_DESTINATION_SUGGESTIONS.filter(
@@ -205,10 +206,13 @@ const HomePage = () => {
                 !q ||
                 item.name.toLowerCase().includes(q) ||
                 item.country.toLowerCase().includes(q)
-            )
+            ).slice(0, 10)
           );
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoadingSuggestions(false);
         });
-    }, 200);
+    }, 300);
 
     return () => {
       clearTimeout(timer);
@@ -320,6 +324,12 @@ const HomePage = () => {
 
     const params = new URLSearchParams({
       destination: destValue,
+      ...(selectedDestination?.locationId || selectedDestination?.id
+        ? { locationId: String(selectedDestination.locationId || selectedDestination.id) }
+        : {}),
+      ...(selectedDestination?.country ? { country: selectedDestination.country } : {}),
+      ...(selectedDestination?.countryCode ? { countryCode: selectedDestination.countryCode } : {}),
+      ...(selectedDestination?.locationType ? { locationType: selectedDestination.locationType } : {}),
       travelDate: toIsoDate(travelDate),
       adults: String(safeAdults),
       children: String(safeChildren),
@@ -401,32 +411,86 @@ const HomePage = () => {
                       setSelectedDestination(null);
                       setShowDestDropdown(true);
                     }}
+                    onKeyDown={(e) => {
+                      if (!showDestDropdown || suggestions.length === 0) return;
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        setActiveSuggestionIdx((prev) => (prev + 1) % suggestions.length);
+                      } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        setActiveSuggestionIdx((prev) => (prev <= 0 ? suggestions.length - 1 : prev - 1));
+                      } else if (e.key === 'Enter' && activeSuggestionIdx >= 0) {
+                        e.preventDefault();
+                        const chosen = suggestions[activeSuggestionIdx];
+                        if (chosen) {
+                          setSelectedDestination(chosen);
+                          setDestinationInput(chosen.name);
+                          setShowDestDropdown(false);
+                        }
+                      } else if (e.key === 'Escape') {
+                        setShowDestDropdown(false);
+                      }
+                    }}
                     autoComplete="off"
                   />
-                  <ChevronDown size={16} className="escape-chevron" />
+                  {loadingSuggestions ? (
+                    <Loader2 size={15} className="escape-chevron" style={{ animation: 'spin 1s linear infinite' }} />
+                  ) : destinationInput ? (
+                    <button
+                      type="button"
+                      aria-label="Clear destination"
+                      onClick={() => {
+                        setDestinationInput('');
+                        setSelectedDestination(null);
+                        setShowDestDropdown(true);
+                      }}
+                      style={{ background: 'transparent', border: 'none', padding: 2, cursor: 'pointer', display: 'inline-flex', color: '#606060' }}
+                    >
+                      <X size={15} />
+                    </button>
+                  ) : (
+                    <ChevronDown size={16} className="escape-chevron" />
+                  )}
                 </div>
 
                 {showDestDropdown && suggestions.length > 0 && (
                   <ul className="escape-dropdown-list" role="listbox">
-                    {suggestions.map((dest) => (
-                      <li key={dest.id}>
-                        <button
-                          type="button"
-                          className="escape-dropdown-item"
-                          onClick={() => {
-                            setSelectedDestination(dest);
-                            setDestinationInput(dest.name);
-                            setShowDestDropdown(false);
-                          }}
-                        >
-                          <MapPin size={15} />
-                          <div>
-                            <strong>{dest.name}</strong>
-                            <span>{dest.country}</span>
-                          </div>
-                        </button>
-                      </li>
-                    ))}
+                    {suggestions.map((dest, idx) => {
+                      const LocIcon =
+                        dest.locationType === 'country'
+                          ? Globe
+                          : dest.locationType === 'state'
+                          ? MapIcon
+                          : MapPin;
+                      const subLine =
+                        dest.locationType === 'country'
+                          ? dest.country
+                          : [dest.state, dest.country].filter(Boolean).join(', ');
+                      return (
+                        <li key={dest.locationId || dest.id || `${dest.name}-${idx}`}>
+                          <button
+                            type="button"
+                            className="escape-dropdown-item"
+                            style={
+                              idx === activeSuggestionIdx
+                                ? { backgroundColor: '#eaf7f4' }
+                                : undefined
+                            }
+                            onClick={() => {
+                              setSelectedDestination(dest);
+                              setDestinationInput(dest.name);
+                              setShowDestDropdown(false);
+                            }}
+                          >
+                            <LocIcon size={15} />
+                            <div>
+                              <strong>{dest.name}</strong>
+                              <span>{subLine}</span>
+                            </div>
+                          </button>
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </div>
