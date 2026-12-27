@@ -30,7 +30,7 @@ import { THAILAND_IMAGE_BY_SLUG, THAILAND_REFERENCE_PACKAGES } from '../data/tha
 import { BALI_IMAGE_BY_SLUG, BALI_REFERENCE_PACKAGES } from '../data/baliTripsFixture';
 import { VIETNAM_IMAGE_BY_SLUG, VIETNAM_REFERENCE_PACKAGES } from '../data/vietnamTripsFixture';
 import { cardImage } from '../voyantraCardImages.js';
-import { assetUrl, HERO_IMAGES } from '../data/catalogData';
+import { assetUrl } from '../data/catalogData';
 import './TripResults.css';
 
 const TRIP_STYLES = [
@@ -373,16 +373,25 @@ const getLocalManualSuggestions = (query) => {
 
 const resolveDestinationHeroImage = (destination) => {
   const key = String(destination || '').trim().toLowerCase();
-  if (key === 'goa') return assetUrl('images/voyantra/destinations/goa.webp');
+  if (key === 'goa' || key === 'goa, india') return assetUrl('images/voyantra/destinations/goa.webp');
   if (isDubaiDestination(key)) return assetUrl('images/voyantra/destinations/dubai.webp');
-  if (key === 'abu dhabi') return assetUrl('images/abu-dhabi/abu-dhabi-01.webp');
-  if (key === 'fujairah') return assetUrl('images/fujairah/fujairah-01.webp');
+  if (isAbuDhabiDestination(key)) return assetUrl('images/abu-dhabi/abu-dhabi-01.webp');
+  if (isFujairahDestination(key)) return assetUrl('images/fujairah/fujairah-01.webp');
   if (key === 'singapore') return assetUrl('images/singapore/singapore-01.webp');
   if (isQatarDestination(key)) return assetUrl('images/qatar/qatar-01.webp');
   if (key === 'thailand') return assetUrl('images/thailand/thailand-02.webp');
   if (isBaliDestination(key)) return assetUrl('images/bali/bali-01.webp');
   if (key === 'vietnam') return assetUrl('images/vietnam/vietnam-01.webp');
-  return cardImage(destination, HERO_IMAGES.destinations);
+  if (key === 'manali') return assetUrl('images/voyantra/destinations/manali.webp');
+  if (key === 'ladakh' || key === 'leh') return assetUrl('images/voyantra/destinations/ladakh.webp');
+  if (key === 'kashmir' || key === 'srinagar') return assetUrl('images/voyantra/card-fix/kashmir.webp');
+  if (key === 'jaipur') return assetUrl('images/voyantra/card-fix/jaipur.webp');
+  if (key === 'jaisalmer') return assetUrl('images/voyantra/destinations/jaisalmer.webp');
+  if (key === 'gangtok') return assetUrl('images/voyantra/destinations/gangtok.webp');
+  if (key === 'kerala') return assetUrl('images/voyantra/destinations/kerala.webp');
+  if (key === 'interlaken' || key === 'switzerland') return assetUrl('images/voyantra/card-fix/switzerland.webp');
+  if (key === 'queenstown' || key === 'new zealand') return assetUrl('images/voyantra/destinations/queenstown.webp');
+  return null;
 };
 
 const getConfigForDestination = (destination) => {
@@ -472,22 +481,34 @@ const mapApiPackage = (pkg, index) => {
   const inclusions = (pkg.inclusions || []).map((i) => i.label);
   const joined = inclusions.join(' ').toLowerCase();
 
-  const fallbackImg =
-    VIETNAM_IMAGE_BY_SLUG[slug] ||
-    BALI_IMAGE_BY_SLUG[slug] ||
-    THAILAND_IMAGE_BY_SLUG[slug] ||
-    QATAR_IMAGE_BY_SLUG[slug] ||
-    SINGAPORE_IMAGE_BY_SLUG[slug] ||
-    FUJAIRAH_IMAGE_BY_SLUG[slug] ||
-    ABU_DHABI_IMAGE_BY_SLUG[slug] ||
-    DUBAI_IMAGE_BY_SLUG[slug] ||
-    GOA_IMAGE_BY_SLUG[slug] ||
-    cardImage(
-      `${pkg.title || ''} ${pkg.destination_name || ''}`,
-      pkg.hero_image_url && pkg.hero_image_url.startsWith('/images/')
-        ? assetUrl(pkg.hero_image_url)
-        : assetUrl(`images/voyantra/destinations/${destSlug || 'manali'}.webp`)
-    );
+  const isAi = pkg.source === 'AI_GENERATED';
+  const rawHero = String(pkg.hero_image_url || '').trim();
+  const isGenericHeroAsset =
+    rawHero.startsWith('/images/voyantra/heroes/') ||
+    (rawHero === '/images/voyantra/destinations/interlaken.webp' &&
+      !/switzerland|interlaken/i.test(`${pkg.title || ''} ${pkg.destination_name || ''}`));
+
+  const fallbackImg = isAi
+    ? rawHero && !isGenericHeroAsset
+      ? rawHero.startsWith('/images/')
+        ? assetUrl(rawHero)
+        : rawHero
+      : null
+    : VIETNAM_IMAGE_BY_SLUG[slug] ||
+      BALI_IMAGE_BY_SLUG[slug] ||
+      THAILAND_IMAGE_BY_SLUG[slug] ||
+      QATAR_IMAGE_BY_SLUG[slug] ||
+      SINGAPORE_IMAGE_BY_SLUG[slug] ||
+      FUJAIRAH_IMAGE_BY_SLUG[slug] ||
+      ABU_DHABI_IMAGE_BY_SLUG[slug] ||
+      DUBAI_IMAGE_BY_SLUG[slug] ||
+      GOA_IMAGE_BY_SLUG[slug] ||
+      cardImage(
+        `${pkg.title || ''} ${pkg.destination_name || ''}`,
+        rawHero && rawHero.startsWith('/images/')
+          ? assetUrl(rawHero)
+          : assetUrl(`images/voyantra/destinations/${destSlug || 'manali'}.webp`)
+      );
 
   return {
     id: pkg.id,
@@ -889,6 +910,7 @@ const TripResults = () => {
   const lastTriggerRef = useRef(null);
   const searchSeqRef = useRef(0);
   const searchCacheRef = useRef(new Map());
+  const pollCountRef = useRef(0);
 
   const [editDest, setEditDest] = useState(destination);
   const [editSelectedLoc, setEditSelectedLoc] = useState(null);
@@ -990,7 +1012,17 @@ const TripResults = () => {
         });
         if (signal?.aborted || seq !== searchSeqRef.current) return;
 
-        const rows = (res.data?.data || []).map(mapApiPackage);
+        const rawRows = (res.data?.data || []).map(mapApiPackage);
+        const seenCoverUrls = new Set();
+        const rows = rawRows.map((item) => {
+          if (!item.isAiGenerated || !item.image) return item;
+          const normUrl = String(item.image).split(/[?#]/)[0];
+          if (seenCoverUrls.has(normUrl)) {
+            return { ...item, image: null };
+          }
+          seenCoverUrls.add(normUrl);
+          return item;
+        });
         if (res.data?.location?.destination) {
           setResolvedDestName(res.data.location.destination);
         }
@@ -1015,13 +1047,24 @@ const TripResults = () => {
         } else if (rows.length > 0) {
           searchCacheRef.current.set(cacheKey, { packages: rows, generationRequired: false });
           setPackages(rows);
-          setFilters(createInitialFilters());
+          if (pollCountRef.current === 0) {
+            setFilters(createInitialFilters());
+          }
           setUsingSampleFixture(false);
           setGenerationRequired(false);
-        } else if (res.data?.generationStatus === 'in_progress') {
+          if (res.data?.generationStatus === 'in_progress' && pollCountRef.current < 8) {
+            pollCountRef.current += 1;
+            setTimeout(() => {
+              if (!signal?.aborted) setPollTick((t) => t + 1);
+            }, 2200);
+          } else {
+            pollCountRef.current = 0;
+          }
+        } else if (res.data?.generationStatus === 'in_progress' && pollCountRef.current < 8) {
+          pollCountRef.current += 1;
           setTimeout(() => {
             if (!signal?.aborted) setPollTick((t) => t + 1);
-          }, 2500);
+          }, 2200);
           return;
         } else if (res.data?.generationStatus === 'rate_limited' || res.data?.generationStatus === 'generation_failed') {
           setPackages([]);
@@ -1596,14 +1639,20 @@ const TripResults = () => {
       </div>
 
       {/* 2. Full-Width Destination Photograph Hero (Scrolls away normally) */}
-      <section className="voy-destination-hero" aria-label={`${displayDestination} destination overview`}>
-        <img
-          src={heroImageUrl}
-          alt={`${displayDestination} scenic view`}
-          className="voy-destination-hero-img"
-          loading="eager"
-          decoding="async"
-        />
+      <section
+        className="voy-destination-hero"
+        aria-label={`${displayDestination} destination overview`}
+        style={!heroImageUrl ? { background: 'linear-gradient(135deg, #003437 0%, #00484b 55%, #006669 100%)' } : undefined}
+      >
+        {heroImageUrl && (
+          <img
+            src={heroImageUrl}
+            alt={`${displayDestination} scenic view`}
+            className="voy-destination-hero-img"
+            loading="eager"
+            decoding="async"
+          />
+        )}
         <div className="voy-destination-hero-gradient" aria-hidden="true" />
         <div className="voy-results-container">
           <div className="voy-destination-hero-content">
@@ -1781,19 +1830,49 @@ const TripResults = () => {
                           }
                         }}
                       >
-                        <div className="voy-result-card-media">
-                          <img
-                            src={pkg.image}
-                            alt={pkg.title}
-                            loading="lazy"
-                            decoding="async"
-                            style={pkg.objectPosition ? { objectPosition: pkg.objectPosition } : undefined}
-                            onError={(e) => {
-                              if (e.currentTarget.dataset.fallbackApplied) return;
-                              e.currentTarget.dataset.fallbackApplied = '1';
-                              e.currentTarget.src = HERO_IMAGES.tourPackages;
+                        <div
+                          className="voy-result-card-media"
+                          style={
+                            !pkg.image
+                              ? { background: 'linear-gradient(135deg, #003437 0%, #005b59 100%)' }
+                              : undefined
+                          }
+                        >
+                          {pkg.image ? (
+                            <img
+                              src={pkg.image}
+                              alt={pkg.title}
+                              loading="lazy"
+                              decoding="async"
+                              style={pkg.objectPosition ? { objectPosition: pkg.objectPosition } : undefined}
+                              onError={(e) => {
+                                e.currentTarget.style.display = 'none';
+                                const panel = e.currentTarget.parentElement?.querySelector('.voy-card-route-fallback');
+                                if (panel) panel.style.display = 'flex';
+                              }}
+                            />
+                          ) : null}
+                          <div
+                            className="voy-card-route-fallback"
+                            style={{
+                              display: pkg.image ? 'none' : 'flex',
+                              flexDirection: 'column',
+                              justifyContent: 'flex-end',
+                              width: '100%',
+                              height: '100%',
+                              padding: '16px',
+                              color: '#ffffff',
+                              background: 'linear-gradient(135deg, #003437 0%, #005b59 100%)',
+                              boxSizing: 'border-box',
                             }}
-                          />
+                          >
+                            <span style={{ fontSize: '0.72rem', letterSpacing: '0.06em', textTransform: 'uppercase', opacity: 0.85 }}>
+                              {pkg.destination || displayDestination}
+                            </span>
+                            <strong style={{ fontSize: '0.95rem', lineHeight: 1.3, marginTop: '4px' }}>
+                              {pkg.routeLabel || pkg.title}
+                            </strong>
+                          </div>
                           <span className="voy-duration-pill">{pkg.badge}</span>
                         </div>
 

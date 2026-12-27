@@ -241,7 +241,7 @@ async function generateDestinationPackages(input,options={}){
  if(!key)throw Error('missing_key')
  const activeModel=process.env.GEMINI_MODEL||model
  const excludeTitles=Array.isArray(input?.excludeTitles)?input.excludeTitles.slice(0,24):[]
- const count=Math.min(12,Math.max(6,Number(input?.count||process.env.AI_PACKAGE_COUNT||12)))
+ const count=Math.min(12,Math.max(4,Number(input?.count||process.env.AI_PACKAGE_COUNT||12)))
  const timeoutMs=Math.min(60000,Math.max(10000,Number(options.timeoutMs||process.env.AI_PACKAGE_TIMEOUT_MS||45000)))
  const fetchFn=options.fetchImpl||fetch
  const maxRetries=Math.min(3,Math.max(1,Number(options.maxRetries||2)))

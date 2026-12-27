@@ -60,6 +60,12 @@ export const searchTrips = async (req, res, next) => {
       days,
       userId: req.user?.id || null,
     });
+    if (outcome.source === 'db_unavailable') {
+      return res.status(503).json({
+        success: false,
+        message: 'Database temporarily unavailable. Please try again shortly.',
+      });
+    }
     res.json({
       success: true,
       data: outcome.packages,

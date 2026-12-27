@@ -235,7 +235,7 @@ voyantraAi.mount(app, {
   },
 });
 
-console.log('[Startup] Registering API routes and error handlers...');
+console.info('[Startup] Registering API routes and middleware');
 app.use('/api', homeRoutes);
 app.use('/api', catalogRoutes);
 app.use('/api/packages', packageRoutes);

@@ -3226,6 +3226,49 @@ test('Phase 1.1: North India destination registry, spelling aliases, state-wise 
 
     const simlaSuggestions = await homeService.getDestinationSuggestions('Simla');
     assert.ok(simlaSuggestions.some((s) => s.name === 'Shimla' && s.state === 'Himachal Pradesh'));
+
+    // 3. Stale generic / tropical beach hero URLs must be stripped from Manali/Himachal AI packages
+    const staleBeachManali = {
+      packageId: 'ai-hp-stale-beach',
+      title: 'Romantic Manali Honeymoon',
+      slug: 'romantic-manali-honeymoon',
+      destination: 'Himachal Pradesh',
+      normalizedDestination: 'himachal pradesh',
+      country: 'India',
+      countryCode: 'IN',
+      region: 'North India',
+      state: 'Himachal Pradesh',
+      canonicalLocationIds: ['ni-himachal-pradesh-manali'],
+      coveredCities: ['Manali'],
+      days: 5,
+      nights: 4,
+      attractions: ['Solang Valley'],
+      estimatedPricePerAdult: 22000,
+      imageUrl: '/images/voyantra/heroes/hotels.webp', // tropical beach resort
+      isActive: true,
+    };
+    AiGeneratedPackage.find = () => ({
+      sort: () => ({
+        lean: async () => [staleBeachManali],
+      }),
+    });
+    const cleanManaliRes = await homeService.searchOrGenerateDestinationPackages({ destination: 'Manali' });
+    assert.equal(cleanManaliRes.packages.length, 1);
+    assert.equal(cleanManaliRes.packages[0].hero_image_url, null);
+
+    // 4. 31 state packages are returned without 24-package cap (12 / 12 / 7 pagination)
+    const thirtyOneHp = Array.from({ length: 31 }, (_, i) => ({
+      ...hpSavedDocs[0],
+      packageId: `ai-hp-31-${i + 1}`,
+      title: `Himachal Experience ${i + 1}`,
+      slug: `himachal-exp-${i + 1}`,
+      attractions: [`Attr ${i + 1}A`, `Attr ${i + 1}B`],
+    }));
+    AiGeneratedPackage.find = () => ({
+      sort: () => ({ lean: async () => thirtyOneHp }),
+    });
+    const hp31Res = await homeService.searchOrGenerateDestinationPackages({ destination: 'Himachal Pradesh' });
+    assert.equal(hp31Res.packages.length, 31);
   } finally {
     WorldLocation.estimatedDocumentCount = origWorldCount;
     WorldLocation.find = origWorldFind;

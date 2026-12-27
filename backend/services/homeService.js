@@ -982,14 +982,24 @@ const KNOWN_LOCAL_DEST_IMAGES = new Set([
   'vietnam', 'qatar', 'abu-dhabi', 'fujairah', 'andaman',
 ]);
 
-const VARIED_LOCAL_FALLBACK_IMAGES = [
+const STALE_GENERIC_FALLBACK_URLS = new Set([
   '/images/voyantra/heroes/tour-packages.webp',
   '/images/voyantra/heroes/destinations.webp',
   '/images/voyantra/heroes/hotels.webp',
   '/images/voyantra/heroes/local-guides.webp',
   '/images/voyantra/heroes/offers.webp',
-  '/images/voyantra/destinations/interlaken.webp',
-];
+]);
+
+const isStaleGenericFallbackUrl = (url, destination = '') => {
+  const clean = String(url || '').trim().split(/[?#]/)[0];
+  if (!clean) return true;
+  if (STALE_GENERIC_FALLBACK_URLS.has(clean)) return true;
+  const destNorm = normalizeLocationText(destination);
+  if (clean === '/images/voyantra/destinations/interlaken.webp' && !/switzerland|interlaken/.test(destNorm)) {
+    return true;
+  }
+  return false;
+};
 
 const WIKIMEDIA_ENDPOINT = 'https://commons.wikimedia.org/w/api.php';
 const WIKIMEDIA_USER_AGENT =
@@ -1199,7 +1209,7 @@ const resolveDestinationImagesForPackage = async ({
   let primaryUrl = localDestUrl && index === 0 ? localDestUrl : null;
 
   if (!primaryUrl) {
-    const picked = candidates.find(isUnused) || candidates[0] || null;
+    const picked = candidates.find(isUnused) || null;
     if (picked) {
       markUsed(picked);
       primaryUrl = picked.cardUrl || picked.url;
@@ -1213,10 +1223,11 @@ const resolveDestinationImagesForPackage = async ({
         width: picked.width,
         height: picked.height,
       };
-    } else if (localDestUrl) {
+    } else if (localDestUrl && !usedKeys.has(`url:${localDestUrl}`)) {
+      usedKeys.add(`url:${localDestUrl}`);
       primaryUrl = localDestUrl;
     } else {
-      primaryUrl = VARIED_LOCAL_FALLBACK_IMAGES[index % VARIED_LOCAL_FALLBACK_IMAGES.length];
+      primaryUrl = null;
     }
   }
 
@@ -1324,7 +1335,7 @@ const formatAiPackageForSearch = (doc) => {
     duration_label: `${doc.days}D/${doc.nights}N`,
     base_price: Number(doc.estimatedPricePerAdult || 0),
     currency: doc.currency || 'INR',
-    hero_image_url: doc.imageUrl || '/images/voyantra/heroes/tour-packages.webp',
+    hero_image_url: isStaleGenericFallbackUrl(doc.imageUrl, doc.destination) ? null : doc.imageUrl,
     imageMeta: doc.imageMeta || null,
     gallery: Array.isArray(doc.gallery) ? doc.gallery : [],
     destination_name: doc.destination,
@@ -1575,42 +1586,87 @@ export const searchOrGenerateDestinationPackages = async ({
   const targetCount = computeDynamicPackageTarget(resolvedLoc);
   let merged = mergeAndDedupe(catalogPackages, cachedFormatted);
   if (merged.length >= 6) {
-    // If country target > merged.length and we have >= 6 already, top up asynchronously in background without blocking!
-    if (
-      merged.length < targetCount &&
+    let topUpStatus = 'completed';
+    const batchSize = Math.min(4, Math.max(0, targetCount - merged.length));
+    const canQueueTopUp =
+      batchSize > 0 &&
       !generatorImpl &&
+      mongoose.connection?.readyState === 1 &&
       process.env.GEMINI_API_KEY?.trim() &&
-      String(process.env.AI_PACKAGE_GENERATION_ENABLED ?? 'true').toLowerCase() !== 'false'
-    ) {
-      const missing = Math.min(12, targetCount - merged.length);
-      if (missing >= 4) {
-        setImmediate(() => {
-          voyantraAi
-            .generateDestinationPackages({
-              destination: resolvedLoc.name,
-              country: resolvedLoc.country,
-              locationType: resolvedLoc.locationType || 'city',
-              count: missing,
-              excludeTitles: merged.map((m) => m.title).filter(Boolean),
-            })
-            .then(async (bgGen) => {
+      String(process.env.AI_PACKAGE_GENERATION_ENABLED ?? 'true').toLowerCase() !== 'false';
+
+    if (canQueueTopUp) {
+      const leaseKey = `${cacheKey}:topup`;
+      const existingLease = await AiGenerationLock.findById(leaseKey).lean().catch(() => null);
+      if (existingLease && existingLease.status === 'in_progress' && existingLease.expiresAt > now) {
+        topUpStatus = 'in_progress';
+      } else {
+        const todayKey = new Date().toISOString().slice(0, 10);
+        const dailyLimit = Math.max(1, Number(process.env.AI_PACKAGE_DAILY_LIMIT || 50));
+        const quotaDoc = await AiDailyQuota.findById(todayKey).lean().catch(() => null);
+        if (Number(quotaDoc?.count || 0) < dailyLimit) {
+          topUpStatus = 'in_progress';
+          const leaseExpiresAt = new Date(Date.now() + 90 * 1000);
+          await AiGenerationLock.findOneAndUpdate(
+            { _id: leaseKey },
+            { $set: { status: 'in_progress', startedAt: now, expiresAt: leaseExpiresAt, errorMessage: null } },
+            { upsert: true }
+          ).catch(() => null);
+
+          const coveredPlaceSet = new Set(
+            merged.flatMap((m) => [m.destination_name, ...(Array.isArray(m.locations) ? m.locations : [])].map(normalizeLocationText))
+          );
+          const absentHints = resolvedLoc.isNorthIndia && (resolvedLoc.locationType === 'state' || resolvedLoc.locationType === 'region')
+            ? NORTH_INDIA_REGISTRY
+                .filter((e) => (resolvedLoc.state ? e.state === resolvedLoc.state : true) && !coveredPlaceSet.has(normalizeLocationText(e.name)))
+                .slice(0, 6)
+                .map((e) => e.name)
+            : [];
+
+          setImmediate(async () => {
+            try {
+              await AiDailyQuota.findOneAndUpdate({ _id: todayKey }, { $inc: { count: 1 } }, { upsert: true }).catch(() => null);
+              const bgGen = await voyantraAi.generateDestinationPackages({
+                destination: absentHints.length ? `${resolvedLoc.name} (${absentHints.join(', ')})` : resolvedLoc.name,
+                country: resolvedLoc.country,
+                locationType: resolvedLoc.locationType || 'city',
+                count: batchSize,
+                excludeTitles: merged.map((m) => m.title).filter(Boolean),
+              });
               const cacheDays = Math.max(1, Number(process.env.AI_PACKAGE_CACHE_DAYS || 30));
               const expiresAt = new Date(Date.now() + cacheDays * 24 * 60 * 60 * 1000);
               const destSlug = normalizeLocationText(resolvedLoc.name).replace(/\s+/g, '-');
-              const usedKeys = new Set();
+              const usedKeys = new Set(
+                merged.map((m) => m.hero_image_url).filter(Boolean).map((u) => `url:${String(u).split(/[?#]/)[0]}`)
+              );
               const bgDocs = [];
-              for (let idx = 0; idx < bgGen.packages.length; idx += 1) {
+              const existingFingerprints = new Set(merged.map((m) => buildPackageSemanticSignature(m)));
+
+              for (let idx = 0; idx < bgGen.packages.length && bgDocs.length < batchSize; idx += 1) {
                 const p = bgGen.packages[idx];
+                const coveredCities = Array.isArray(p.locations) && p.locations.length ? p.locations : [resolvedLoc.name];
+                const fp = buildPackageSemanticSignature({ ...p, locations: coveredCities });
+                if (existingFingerprints.has(fp)) continue;
+                existingFingerprints.add(fp);
+
                 const titleSlug = normalizeLocationText(p.title).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
-                const packageId = `ai-${destSlug}-${titleSlug}-${cacheKey.slice(0, 6)}-bg-${idx + 1}`;
+                const packageId = `ai-${destSlug}-${titleSlug}-${cacheKey.slice(0, 6)}-b${merged.length + bgDocs.length + 1}`;
                 const { primaryUrl, primaryMeta, gallery } = await resolveDestinationImagesForPackage({
-                  destination: resolvedLoc.name,
+                  destination: coveredCities[0] || resolvedLoc.name,
                   country: resolvedLoc.country,
                   imageSearchQuery: p.imageSearchQuery,
                   attractions: p.attractions || [],
-                  index: merged.length + idx,
+                  index: merged.length + bgDocs.length,
                   usedKeys,
                 });
+                const canonicalIds = Array.from(
+                  new Set(
+                    [
+                      resolvedLoc.locationId,
+                      ...coveredCities.map((c) => resolveNorthIndiaLocation(c)?.locationId).filter(Boolean),
+                    ].filter(Boolean)
+                  )
+                );
                 bgDocs.push({
                   packageId,
                   cacheKey,
@@ -1619,20 +1675,29 @@ export const searchOrGenerateDestinationPackages = async ({
                   normalizedDestination: normalizeLocationText(resolvedLoc.name),
                   country: resolvedLoc.country,
                   countryCode: resolvedLoc.countryCode || '',
+                  region: resolvedLoc.region || '',
+                  state: resolvedLoc.state || '',
                   locationType: resolvedLoc.locationType || 'city',
+                  canonicalLocationIds: canonicalIds,
+                  coveredCities,
+                  startingCity: p.startingCity || coveredCities[0] || resolvedLoc.name,
+                  endingCity: p.endingCity || coveredCities[coveredCities.length - 1] || resolvedLoc.name,
                   title: p.title,
-                  slug: `${titleSlug}-bg-${idx + 1}`,
+                  slug: `${titleSlug}-b${merged.length + bgDocs.length + 1}`,
                   description: p.shortDescription,
                   days: p.days,
                   nights: p.nights,
                   category: p.category,
                   themes: p.themes,
-                  locations: p.locations,
+                  locations: coveredCities,
                   attractions: p.attractions,
+                  highlights: p.highlights || [],
                   suggestedHotelCategory: p.suggestedHotelCategory,
                   suggestedInclusions: p.suggestedInclusions,
                   suggestedExclusions: p.suggestedExclusions,
                   activities: p.activities,
+                  bestTravelSeason: p.bestTravelSeason || '',
+                  seasonalRestrictions: p.seasonalRestrictions || resolvedLoc.seasonalNote || '',
                   estimatedPricePerAdult: p.estimatedPricePerAdult,
                   currency: 'INR',
                   imageSearchQuery: p.imageSearchQuery,
@@ -1640,8 +1705,10 @@ export const searchOrGenerateDestinationPackages = async ({
                   imageMeta: primaryMeta,
                   gallery,
                   source: 'AI_GENERATED',
+                  verificationStatus: 'ai_draft',
+                  fingerprint: fp,
                   isBookable: false,
-                  generationVersion: 'v4.4',
+                  generationVersion: 'v4.5-ni',
                   generatedAt: new Date(),
                   expiresAt,
                 });
@@ -1654,17 +1721,37 @@ export const searchOrGenerateDestinationPackages = async ({
                   { ordered: false }
                 );
               }
-            })
-            .catch(() => {});
-        });
+              await AiGenerationLock.updateOne(
+                { _id: leaseKey },
+                { $set: { status: bgDocs.length === 0 ? 'failed' : 'completed', packageCount: bgDocs.length, errorMessage: bgDocs.length === 0 ? 'no_progress' : null } }
+              ).catch(() => null);
+            } catch (bgErr) {
+              await AiGenerationLock.updateOne(
+                { _id: leaseKey },
+                { $set: { status: 'failed', errorMessage: bgErr?.message || 'topup_failed' } }
+              ).catch(() => null);
+            }
+          });
+        }
       }
     }
 
-    console.log(`[PackageSearch] Final package count: ${merged.length}`);
+    console.info(
+      `[PackageSearchTrace] ${JSON.stringify({
+        resolvedId: resolvedLoc.locationId,
+        rawDbHits: cachedDocs.length,
+        manualCount: catalogPackages.length,
+        generatedCount: cachedFormatted.length,
+        eligibleUniqueCount: merged.length,
+        nextBatchSize: batchSize,
+        generationStatus: topUpStatus,
+        returnedCount: merged.length,
+      })}`
+    );
     return {
       packages: merged,
       source: catalogPackages.length && cachedFormatted.length ? 'merged' : catalogPackages.length ? 'catalog' : 'ai_cache',
-      generationStatus: 'completed',
+      generationStatus: topUpStatus,
       generationRequired: false,
       resolvedDestination: resolvedLoc.name,
       resolvedCountry: resolvedLoc.country,
