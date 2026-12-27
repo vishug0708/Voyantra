@@ -1647,6 +1647,25 @@ export const searchOrGenerateDestinationPackages = async ({
     };
   }
 
+  // Temporarily pause automatic AI package generation for North India before the Shimla/Manali pilot.
+  // Existing manual packages and Gemini generation for other destinations remain active.
+  if (resolvedLoc.isNorthIndia) {
+    return {
+      packages: catalogPackages,
+      total: catalogPackages.length,
+      nextCursor: null,
+      hasMore: false,
+      source: catalogPackages.length ? 'catalog' : 'pilot_paused',
+      generationStatus: 'not_needed',
+      generationRequired: false,
+      resolvedDestination: resolvedLoc.name,
+      resolvedCountry: resolvedLoc.country,
+      resolvedCountryCode: resolvedLoc.countryCode,
+      resolvedLocationType: resolvedLoc.locationType,
+      resolvedLocationId: resolvedLoc.locationId,
+    };
+  }
+
   const activeModel = process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite';
   const cacheKey = crypto
     .createHash('sha256')
