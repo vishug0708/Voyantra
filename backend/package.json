@@ -7,10 +7,6 @@
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon server.js",
-    "db:audit": "node config/database.js --audit",
-    "db:migrate:dry": "node config/database.js --migrate --dry-run",
-    "db:migrate": "node config/database.js --migrate --confirm-target",
-    "db:verify": "node config/database.js --verify",
     "db:seed": "node config/database.js --seed",
     "locations:check": "node services/homeService.js --locations-check",
     "locations:import": "node services/homeService.js --locations-import",
@@ -38,7 +34,6 @@
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.13.6",
     "multer": "^2.5.0",
-    "mysql2": "^3.27.0",
     "nodemailer": "^10.6.10",
     "pdfkit": "^0.21.0",
     "razorpay": "^2.9.8"

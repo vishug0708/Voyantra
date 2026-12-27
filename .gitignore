@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.local
+.env.*.local
+*.log
+ca.pem
+tmp/
+.cache/
+Voyantra-Dubai-Recovery/
+Voyantra-Manual-Recovery/
+*-backup.json

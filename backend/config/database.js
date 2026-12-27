@@ -1,5 +1,3 @@
-import fs from 'fs';
-import path from 'path';
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
 
@@ -953,48 +951,8 @@ export const AiPackageDraft =
   mongoose.models.AiPackageDraft || mongoose.model('AiPackageDraft', aiPackageDraftSchema);
 
 // ============================================================================
-// 3. EXPLICIT ONE-TIME MYSQL -> MONGODB MIGRATION CLI (NEVER RUNS ON STARTUP)
+// 3. MONGODB SEED CLI (NEVER RUNS ON STARTUP)
 // ============================================================================
-
-const createTemporaryMysqlPool = async () => {
-  const { default: mysql } = await import('mysql2/promise');
-  const candidates = [
-    process.env.DB_CA_PATH,
-    process.env.NODE_ENV === 'production' ? '/etc/secrets/ca.pem' : './ca.pem',
-    path.resolve(process.cwd(), 'ca.pem'),
-  ].filter(Boolean);
-
-  let caCert = null;
-  for (const candidate of candidates) {
-    const resolved = path.isAbsolute(candidate) ? candidate : path.resolve(process.cwd(), candidate);
-    if (fs.existsSync(resolved)) {
-      caCert = fs.readFileSync(resolved, 'utf8');
-      break;
-    }
-  }
-
-  return mysql.createPool({
-    host: process.env.DB_HOST,
-    port: Number(process.env.DB_PORT) || 25060,
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    database: process.env.DB_NAME || 'defaultdb',
-    ssl: caCert ? { ca: caCert, rejectUnauthorized: true } : { rejectUnauthorized: true },
-    waitForConnections: true,
-    connectionLimit: 3,
-    decimalNumbers: true,
-  });
-};
-
-const parseJsonSafe = (val, fallback = null) => {
-  if (val === null || val === undefined) return fallback;
-  if (typeof val === 'object') return val;
-  try {
-    return JSON.parse(val);
-  } catch {
-    return fallback;
-  }
-};
 
 const DEFAULT_VEHICLES = [
   {
@@ -1038,243 +996,23 @@ const DEFAULT_VEHICLES = [
   },
 ];
 
-const runMigrationCli = async () => {
+const runSeedCli = async () => {
   const args = new Set(process.argv.slice(2));
-  const isAudit = args.has('--audit');
-  const isMigrate = args.has('--migrate');
-  const isDryRun = args.has('--dry-run');
-  const confirmTarget = args.has('--confirm-target');
-  const isVerify = args.has('--verify');
-  const isSeed = args.has('--seed');
+  if (!args.has('--seed')) return;
 
-  if (!isAudit && !isMigrate && !isVerify && !isSeed) return;
-
-  let mysqlPool = null;
   try {
-    if (isSeed) {
-      await connectMongo();
-      for (const v of DEFAULT_VEHICLES) {
-        await VehicleOption.findOneAndUpdate({ vehicleId: v.vehicleId }, { $set: v }, { upsert: true });
-      }
-      console.log(JSON.stringify({ seededAt: new Date().toISOString(), vehiclesSeeded: DEFAULT_VEHICLES.length }));
-      return;
+    await connectMongo();
+    for (const v of DEFAULT_VEHICLES) {
+      await VehicleOption.findOneAndUpdate({ vehicleId: v.vehicleId }, { $set: v }, { upsert: true });
     }
-
-    mysqlPool = await createTemporaryMysqlPool();
-
-    if (isAudit) {
-      const tables = [
-        'users', 'destinations', 'tour_packages', 'hotels', 'bookings', 'payments', 'voyantra_ai_drafts',
-      ];
-      const counts = {};
-      for (const t of tables) {
-        try {
-          const [r] = await mysqlPool.query(`SELECT COUNT(*) AS cnt FROM \`${t}\``);
-          counts[t] = Number(r[0]?.cnt || 0);
-        } catch {
-          counts[t] = null;
-        }
-      }
-      console.log(JSON.stringify({ auditedAt: new Date().toISOString(), tableCounts: counts }, null, 2));
-      return;
-    }
-
-    if (isVerify) {
-      await connectMongo();
-      const [uCnt, pCnt, bCnt] = await Promise.all([
-        User.countDocuments(),
-        Package.countDocuments(),
-        Booking.countDocuments(),
-      ]);
-      const sampleBookings = await Booking.find().limit(25).lean();
-      let brokenRefs = 0;
-      for (const b of sampleBookings) {
-        if (!(await User.exists({ _id: b.userId }))) brokenRefs += 1;
-      }
-      console.log(JSON.stringify({ verifiedAt: new Date().toISOString(), mongoCounts: { users: uCnt, packages: pCnt, bookings: bCnt }, brokenBookingUserRefs: brokenRefs }, null, 2));
-      if (brokenRefs > 0) process.exitCode = 1;
-      return;
-    }
-
-    if (isMigrate) {
-      if (!isDryRun && !confirmTarget) {
-        throw new Error('Pass --dry-run or --confirm-target to run migration.');
-      }
-      if (!isDryRun) await connectMongo();
-
-      const userIdMap = new Map();
-      const [userRows] = await mysqlPool.query('SELECT * FROM users ORDER BY id ASC');
-      for (const row of userRows) {
-        const email = String(row.email || '').trim().toLowerCase();
-        if (!email) continue;
-        if (!isDryRun) {
-          const saved = await User.findOneAndUpdate(
-            { $or: [{ legacyId: Number(row.id) }, { email }] },
-            {
-              $set: {
-                legacyId: Number(row.id),
-                fullName: row.full_name || email,
-                firstName: row.first_name || String(row.full_name || '').split(' ')[0] || '',
-                lastName: row.last_name || '',
-                username: row.username ? String(row.username).trim().toLowerCase() : undefined,
-                email,
-                mobile: row.mobile || row.phone || null,
-                countryCode: row.country_code || '+91',
-                passwordHash: row.password_hash || null,
-                googleId: row.google_id || null,
-                profileImage: row.profile_image || row.avatar_url || null,
-                role: row.role === 'traveller' ? 'user' : row.role || 'user',
-                status: row.status || 'active',
-                isActive: row.is_active !== 0,
-                isVerified: Boolean(row.is_verified || row.email_verified_at),
-                emailVerifiedAt: row.email_verified_at || null,
-              },
-            },
-            { upsert: true, returnDocument: 'after' }
-          );
-          userIdMap.set(Number(row.id), saved._id);
-        }
-      }
-
-      const destIdMap = new Map();
-      const [destRows] = await mysqlPool.query('SELECT * FROM destinations ORDER BY id ASC');
-      for (const row of destRows) {
-        if (!isDryRun) {
-          const saved = await Destination.findOneAndUpdate(
-            { slug: String(row.slug).toLowerCase() },
-            {
-              $set: {
-                legacyId: Number(row.id),
-                destinationId: row.slug,
-                name: row.name,
-                slug: String(row.slug).toLowerCase(),
-                country: row.country || 'India',
-                region: row.region || 'india',
-                shortTagline: row.short_tagline || null,
-                description: row.description || null,
-                imageUrl: row.image_url || null,
-                isFeatured: Boolean(row.is_featured),
-                displayOrder: Number(row.display_order || 0),
-                isActive: row.is_active !== 0,
-              },
-            },
-            { upsert: true, returnDocument: 'after' }
-          );
-          destIdMap.set(Number(row.id), saved._id);
-        }
-      }
-
-      const pkgIdMap = new Map();
-      const [pkgRows] = await mysqlPool.query(
-        'SELECT tp.*, d.name AS destination_name, d.slug AS destination_slug, d.country FROM tour_packages tp LEFT JOIN destinations d ON tp.destination_id = d.id ORDER BY tp.id ASC'
-      );
-      for (const row of pkgRows) {
-        if (!isDryRun) {
-          const saved = await Package.findOneAndUpdate(
-            { $or: [{ legacyId: Number(row.id) }, { slug: String(row.slug).toLowerCase() }] },
-            {
-              $set: {
-                packageId: String(row.slug || row.id),
-                legacyId: Number(row.id),
-                destinationId: destIdMap.get(Number(row.destination_id)) || null,
-                destinationName: row.destination_name || '',
-                destinationSlug: String(row.destination_slug || '').toLowerCase(),
-                country: row.country || 'India',
-                region: row.region || 'india',
-                title: row.title,
-                slug: String(row.slug).toLowerCase(),
-                subtitle: row.subtitle || null,
-                description: row.description || null,
-                tripStyle: row.trip_style || 'Adventure',
-                duration: {
-                  days: Number(row.duration_days || 1),
-                  nights: Number(row.duration_nights || 0),
-                  label: row.duration_label || `${row.duration_days} Days / ${row.duration_nights} Nights`,
-                },
-                pricing: {
-                  adultPrice: Number(row.base_price || 0),
-                  adultPricePaise: Math.round(Number(row.base_price || 0) * 100),
-                  currency: row.currency || 'INR',
-                },
-                heroImageUrl: row.hero_image_url || null,
-                isTrending: Boolean(row.is_trending),
-                trendingOrder: Number(row.trending_order || 0),
-                isActive: row.is_active !== 0,
-              },
-            },
-            { upsert: true, returnDocument: 'after' }
-          );
-          pkgIdMap.set(Number(row.id), saved._id);
-        }
-      }
-
-      const [bookingRows] = await mysqlPool.query('SELECT * FROM bookings ORDER BY id ASC');
-      let bookingsMigrated = 0;
-      for (const row of bookingRows) {
-        const uId = userIdMap.get(Number(row.user_id));
-        if (!uId && !isDryRun) continue;
-        if (!isDryRun) {
-          await Booking.findOneAndUpdate(
-            { $or: [{ legacyId: Number(row.id) }, { bookingCode: row.booking_code }] },
-            {
-              $set: {
-                legacyId: Number(row.id),
-                bookingCode: row.booking_code,
-                userId: uId,
-                legacyUserId: Number(row.user_id),
-                packageId: pkgIdMap.get(Number(row.package_id)) || null,
-                legacyPackageId: row.package_id ? Number(row.package_id) : null,
-                packageTitleSnapshot: row.package_title_snapshot,
-                packageSlugSnapshot: row.package_slug_snapshot || null,
-                packageImageSnapshot: row.package_image_snapshot || null,
-                destinationSnapshot: row.destination_snapshot || null,
-                inclusionsSnapshot: parseJsonSafe(row.inclusions_snapshot, []),
-                itinerarySnapshot: parseJsonSafe(row.itinerary_snapshot, []),
-                startDate: new Date(row.start_date),
-                endDate: new Date(row.end_date),
-                durationDays: Number(row.duration_days || 1),
-                durationNights: Number(row.duration_nights || 0),
-                adultsCount: Number(row.adults_count || 2),
-                childrenCount: Number(row.children_count || 0),
-                baseAmount: Number(row.base_amount),
-                taxesAmount: Number(row.taxes_amount || 0),
-                discountAmount: Number(row.discount_amount || 0),
-                totalAmount: Number(row.total_amount),
-                currency: row.currency || 'INR',
-                status: row.status || 'pending_payment',
-                paymentStatus: row.payment_status || 'pending',
-                isActive: row.is_active !== 0,
-              },
-            },
-            { upsert: true }
-          );
-        }
-        bookingsMigrated += 1;
-      }
-
-      console.log(
-        JSON.stringify(
-          {
-            mode: isDryRun ? 'DRY_RUN' : 'LIVE_MIGRATION',
-            completedAt: new Date().toISOString(),
-            users: userRows.length,
-            destinations: destRows.length,
-            packages: pkgRows.length,
-            bookings: bookingsMigrated,
-          },
-          null,
-          2
-        )
-      );
-    }
+    console.log(JSON.stringify({ seededAt: new Date().toISOString(), vehiclesSeeded: DEFAULT_VEHICLES.length }));
   } finally {
-    if (mysqlPool) await mysqlPool.end();
     await closeDatabasePool();
   }
 };
 
 if (process.argv[1]?.endsWith('database.js')) {
-  runMigrationCli().catch((err) => {
+  runSeedCli().catch((err) => {
     console.error('[Database CLI] Failed:', err.message);
     process.exitCode = 1;
   });
