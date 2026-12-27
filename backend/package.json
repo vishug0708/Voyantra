@@ -5,6 +5,8 @@
   "description": "",
   "main": "server.js",
   "scripts": {
+    "syntax:check": "node -e \"import('fs').then(async({default:fs})=>{const{execFileSync}=await import('child_process');const{default:path}=await import('path');const walk=(d)=>fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.name==='node_modules'?[]:e.isDirectory()?walk(path.join(d,e.name)):/\\.(c|m)?js$/.test(e.name)?[path.join(d,e.name)]:[]);const files=walk('.');files.forEach(f=>execFileSync(process.execPath,['--check',f],{stdio:'inherit'}));console.log('Syntax check passed for',files.length,'files');})\"",
+    "prestart": "npm run syntax:check",
     "start": "node server.js",
     "dev": "nodemon server.js",
     "db:seed": "node config/database.js --seed",

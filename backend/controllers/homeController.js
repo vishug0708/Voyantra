@@ -49,8 +49,8 @@ export const searchTrips = async (req, res, next) => {
       days,
       cursor,
       limit,
-      userId: req.user?.id || null,
     } = req.query;
+    const userId = req.user?.id ?? req.user?._id ?? null;
     const outcome = await homeService.searchOrGenerateDestinationPackages({
       destination,
       country,
@@ -64,7 +64,7 @@ export const searchTrips = async (req, res, next) => {
       days,
       cursor,
       limit,
-      userId: req.user?.id || null,
+      userId,
     });
     if (outcome.source === 'db_unavailable') {
       return res.status(503).json({
