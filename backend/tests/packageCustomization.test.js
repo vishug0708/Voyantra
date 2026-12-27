@@ -3067,6 +3067,29 @@ test('Phase 4.4: Dynamic 12-24 package targets, semantic deduplication, destinat
     assert.equal(res.resolvedCountry, 'New Zealand');
     assert.equal(res.packages.length, 18);
     assert.ok(elapsedMs < 150, `Expected warm-cache search < 150ms, got ${elapsedMs}ms`);
+
+    // 5. Dubai curated catalogue: suppress AI generation/cache replacement on Dubai searches
+    const dubaiLoc = {
+      locationId: 'geo-292223',
+      name: 'Dubai',
+      normalizedName: 'dubai',
+      country: 'United Arab Emirates',
+      countryCode: 'AE',
+      locationType: 'city',
+      population: 3790000,
+    };
+    WorldLocation.findOne = () => ({
+      sort: () => ({ lean: async () => dubaiLoc }),
+      lean: async () => dubaiLoc,
+    });
+    WorldLocation.find = () => ({
+      sort: () => ({ limit: () => ({ lean: async () => [dubaiLoc] }) }),
+    });
+    const dubaiRes = await homeService.searchOrGenerateDestinationPackages({ destination: 'Dubai, UAE' });
+    assert.equal(dubaiRes.resolvedDestination, 'Dubai');
+    assert.equal(dubaiRes.generationStatus, 'not_needed');
+    assert.equal(dubaiRes.generationRequired, false);
+    assert.equal(dubaiRes.packages.length, 0);
   } finally {
     WorldLocation.find = origWorldFind;
     WorldLocation.findOne = origWorldFindOne;

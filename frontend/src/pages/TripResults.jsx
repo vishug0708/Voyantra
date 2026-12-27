@@ -286,6 +286,16 @@ const CUSTOMER_RATING_OPTIONS = [
   { label: '4.8+', min: 4.8 },
 ];
 
+const isDubaiDestination = (destination) => {
+  const key = String(destination || '').trim().toLowerCase();
+  return (
+    key === 'dubai' ||
+    key === 'dubai, uae' ||
+    key === 'dubai uae' ||
+    key === 'dubai, united arab emirates'
+  );
+};
+
 const isQatarDestination = (destination) => {
   const key = String(destination || '').trim().toLowerCase();
   return key === 'qatar' || key === 'doha' || key === 'doha, qatar';
@@ -299,7 +309,7 @@ const isBaliDestination = (destination) => {
 const resolveDestinationHeroImage = (destination) => {
   const key = String(destination || '').trim().toLowerCase();
   if (key === 'goa') return assetUrl('images/voyantra/destinations/goa.webp');
-  if (key === 'dubai') return assetUrl('images/voyantra/destinations/dubai.webp');
+  if (isDubaiDestination(key)) return assetUrl('images/voyantra/destinations/dubai.webp');
   if (key === 'abu dhabi') return assetUrl('images/abu-dhabi/abu-dhabi-01.webp');
   if (key === 'fujairah') return assetUrl('images/fujairah/fujairah-01.webp');
   if (key === 'singapore') return assetUrl('images/singapore/singapore-01.webp');
@@ -824,8 +834,13 @@ const TripResults = () => {
       const destKey = destination.trim().toLowerCase();
 
       try {
+        const isDubaiQuery =
+          isDubaiDestination(destKey) ||
+          locationIdParam === 'geo-292223' ||
+          locationIdParam === 'dest-3';
+
         if (demoMode) {
-          if (destKey === 'dubai') {
+          if (isDubaiQuery) {
             setPackages(DUBAI_REFERENCE_PACKAGES);
             setUsingSampleFixture(true);
             return;
@@ -887,7 +902,24 @@ const TripResults = () => {
         if (res.data?.location?.destination) {
           setResolvedDestName(res.data.location.destination);
         }
-        if (rows.length > 0) {
+        if (isDubaiQuery) {
+          // Curated records first: preserve any verified non-AI DB packages and restore the 12 curated Dubai packages,
+          // suppressing AI-generated suggestions on Dubai results.
+          const curatedDbRows = rows.filter((r) => !r.isAiGenerated);
+          const seenTitles = new Set(
+            curatedDbRows.map((r) => String(r.title || '').trim().toLowerCase())
+          );
+          const mergedDubai = [
+            ...curatedDbRows,
+            ...DUBAI_REFERENCE_PACKAGES.filter(
+              (p) => !seenTitles.has(String(p.title || '').trim().toLowerCase())
+            ),
+          ];
+          setPackages(mergedDubai);
+          setFilters(createInitialFilters());
+          setUsingSampleFixture(curatedDbRows.length === 0);
+          setGenerationRequired(false);
+        } else if (rows.length > 0) {
           setPackages(rows);
           setFilters(createInitialFilters());
           setUsingSampleFixture(false);
@@ -902,10 +934,6 @@ const TripResults = () => {
           setUsingSampleFixture(false);
           setGenerationRequired(true);
           setError('We are currently busy planning trips for this destination. Please retry in a moment.');
-        } else if (destKey === 'dubai') {
-          setPackages(DUBAI_REFERENCE_PACKAGES);
-          setUsingSampleFixture(true);
-          setGenerationRequired(false);
         } else if (destKey === 'abu dhabi') {
           setPackages(ABU_DHABI_REFERENCE_PACKAGES);
           setUsingSampleFixture(true);
@@ -1178,7 +1206,10 @@ const TripResults = () => {
   }, [packages, filters, sortBy, filterConfig.nightsRange]);
 
   const destLower = destination.trim().toLowerCase();
-  const isDubai = destLower === 'dubai';
+  const isDubai =
+    isDubaiDestination(destLower) ||
+    locationIdParam === 'geo-292223' ||
+    locationIdParam === 'dest-3';
   const isAbuDhabi = destLower === 'abu dhabi';
   const isFujairah = destLower === 'fujairah';
   const isSingapore = destLower === 'singapore';

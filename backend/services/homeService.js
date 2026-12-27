@@ -995,6 +995,25 @@ export const searchOrGenerateDestinationPackages = async ({
     };
   }
 
+  // Curated Dubai catalogue is managed directly; suppress additional AI suggestions on Dubai results
+  // while keeping any existing generated records intact in MongoDB.
+  const isDubaiCuratedTarget =
+    resolvedLoc.locationId === 'geo-292223' ||
+    normalizeLocationText(resolvedLoc.name) === 'dubai';
+  if (isDubaiCuratedTarget) {
+    return {
+      packages: catalogPackages,
+      source: catalogPackages.length ? 'catalog' : 'curated_reference',
+      generationStatus: 'not_needed',
+      generationRequired: false,
+      resolvedDestination: resolvedLoc.name,
+      resolvedCountry: resolvedLoc.country,
+      resolvedCountryCode: resolvedLoc.countryCode,
+      resolvedLocationType: resolvedLoc.locationType,
+      resolvedLocationId: resolvedLoc.locationId,
+    };
+  }
+
   const activeModel = process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite';
   const cacheKey = crypto
     .createHash('sha256')
